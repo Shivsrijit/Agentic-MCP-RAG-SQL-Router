@@ -11,3 +11,8 @@ This document records deviations from `AGENT_BUILD_SPEC.md`, API adaptations for
 - **Idempotent role creation**: `db/init.sql` wraps `CREATE ROLE readonly_agent` in a `DO $$ ... $$` existence check and uses `CREATE TABLE IF NOT EXISTS` so re-running against an existing DB is safe, while still granting read-only permissions and setting `default_transaction_read_only = on` and `statement_timeout = '5s'`.
 - **Seed testability**: `db/seed.py` separates pure `generate_seed_data()` from `seed_database()` so data distribution invariants (Section 6.2) are verified offline via `tests/test_seed_data.py`. Docker / PostgreSQL is not installed on the build host, so live `docker compose up` and DB permission checks are deferred to an environment with Docker.
 
+## Phase 2 & 3: SQL Guardrails & SQL MCP Server
+- **sqlglot AST node names (`sqlglot==30.38.0`)**: `TRUNCATE` parses as `exp.TruncateTable` (rather than `Truncate`), `SELECT ... INTO` attaches an `exp.Into` node, `FOR UPDATE`/`FOR SHARE` attaches `exp.Lock` nodes, and unknown/PG-specific functions (`pg_sleep`, `set_config`, `current_setting`) parse as `exp.Anonymous`. Token inspection via `Postgres().tokenize` is combined with AST walking so `;` inside string literals is allowed while stacked statements or trailing `--` comments after `;` are rejected.
+- **FastMCP 4.2.7 streamable HTTP**: `mcp.run(transport="streamable-http", host=..., port=8002, path="/mcp")` exposes the MCP endpoint on `/mcp`. Tool methods return plain JSON-serializable `dict` objects and never raise raw exceptions to MCP clients.
+
+
