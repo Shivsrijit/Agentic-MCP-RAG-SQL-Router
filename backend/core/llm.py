@@ -1,4 +1,11 @@
-"""Model abstractions (`LLMClient`, `Embedder`), Gemini implementations, and offline fakes."""
+"""Model abstractions (`LLMClient`, `Embedder`), Gemini implementations, and offline fakes.
+
+Why an abstraction layer?
+Our tests and CI need to run completely offline with zero API keys (`FAKE_MODELS=1`),
+while production talks to Google Gemini. By programming everything against the
+`LLMClient` and `Embedder` Protocols below, agent nodes never care whether they
+are talking to `FakeLLM` or `GeminiLLM`.
+"""
 
 from __future__ import annotations
 
@@ -16,7 +23,7 @@ T = TypeVar("T", bound=BaseModel)
 
 
 class LLMClient(Protocol):
-    """Protocol for async LLM interactions (structured output, text, streaming)."""
+    """Interface for async LLM calls: structured JSON, plain text, and token streaming."""
 
     async def structured(
         self, prompt: str, schema: type[T], *, system: str | None = None
@@ -30,7 +37,7 @@ class LLMClient(Protocol):
 
 
 class Embedder(Protocol):
-    """Protocol for async document and query embeddings."""
+    """Interface for turning documents and search queries into float vectors."""
 
     async def embed_documents(self, texts: list[str]) -> list[list[float]]: ...
 
@@ -38,16 +45,16 @@ class Embedder(Protocol):
 
 
 def _default_value_for_annotation(annotation: Any) -> Any:
-    """Build a schema-valid placeholder value for a Python/Pydantic type annotation."""
+    """Pick a safe fallback value for a Pydantic field type (used by FakeLLM)."""
     origin = get_origin(annotation)
     args = get_args(annotation)
 
     if origin is Literal:
         return args[0]
     if origin in (Union, types.UnionType):
-        non_none = [arg for arg in args if arg is not type(None)]
         if type(None) in args:
             return None
+        non_none = [arg for arg in args if arg is not type(None)]
         return _default_value_for_annotation(non_none[0])
     if origin is list:
         return []
@@ -67,7 +74,7 @@ def _default_value_for_annotation(annotation: Any) -> Any:
 
 
 def _default_model_instance(schema: type[T]) -> T:
-    """Instantiate a Pydantic model with valid default/placeholder field values."""
+    """Construct a schema-valid placeholder instance when FakeLLM has no queued item."""
     values: dict[str, Any] = {}
     for name, field in schema.model_fields.items():
         if not field.is_required():
@@ -77,7 +84,11 @@ def _default_model_instance(schema: type[T]) -> T:
 
 
 class FakeLLM:
-    """Deterministic, scriptable fake LLM for offline tests and local dev."""
+    """Scriptable offline LLM used in unit tests and `FAKE_MODELS=1` dev mode.
+
+    Tests can preload exact responses (or exceptions to simulate failures) into
+    the queues; if a queue is empty, it returns deterministic placeholders.
+    """
 
     def __init__(
         self,
@@ -91,24 +102,25 @@ class FakeLLM:
         )
         self.text_queue: deque[str | Exception] = deque(text_responses or [])
         self.stream_queue: deque[list[str] | Exception] = deque(stream_responses or [])
+        # Keep a log of every call so tests can assert prompts/schemas.
         self.calls: list[dict[str, Any]] = []
 
     def queue_structured(self, item: BaseModel | Exception) -> None:
-        """Append a structured response or exception to the queue."""
+        """Enqueue a structured Pydantic model (or exception) for the next call."""
         self.structured_queue.append(item)
 
     def queue_text(self, item: str | Exception) -> None:
-        """Append a text response or exception to the queue."""
+        """Enqueue a plain-text string (or exception) for the next call."""
         self.text_queue.append(item)
 
     def queue_stream(self, item: list[str] | Exception) -> None:
-        """Append a streamed chunk list or exception to the queue."""
+        """Enqueue a list of token chunks (or exception) for the next stream call."""
         self.stream_queue.append(item)
 
     async def structured(
         self, prompt: str, schema: type[T], *, system: str | None = None
     ) -> T:
-        """Return the next queued structured item or a schema-valid placeholder."""
+        """Pop the next queued structured output or generate a schema-valid default."""
         self.calls.append(
             {"method": "structured", "prompt": prompt, "schema": schema.__name__, "system": system}
         )
@@ -122,7 +134,7 @@ class FakeLLM:
         return _default_model_instance(schema)
 
     async def text(self, prompt: str, *, system: str | None = None) -> str:
-        """Return the next queued text response or a deterministic placeholder."""
+        """Pop the next queued text response or return a fixed placeholder."""
         self.calls.append({"method": "text", "prompt": prompt, "system": system})
         if self.text_queue:
             item = self.text_queue.popleft()
@@ -134,7 +146,7 @@ class FakeLLM:
     async def stream_text(
         self, prompt: str, *, system: str | None = None
     ) -> AsyncIterator[str]:
-        """Yield chunks from the next queued stream or split the default text."""
+        """Yield streamed chunks from the queue, falling back to word-split text."""
         self.calls.append({"method": "stream_text", "prompt": prompt, "system": system})
         if self.stream_queue:
             item = self.stream_queue.popleft()
@@ -145,24 +157,26 @@ class FakeLLM:
             item = self.text_queue.popleft()
             if isinstance(item, Exception):
                 raise item
-            chunks = [part + (" " if idx < len(item.split()) - 1 else "") for idx, part in enumerate(item.split())]
+            words = item.split()
+            chunks = [w + (" " if idx < len(words) - 1 else "") for idx, w in enumerate(words)]
             if not chunks:
                 chunks = [item]
         else:
             chunks = ["FakeLLM ", "streamed ", "response."]
 
         for chunk in chunks:
-            await asyncio.sleep(0)
+            await asyncio.sleep(0)  # Yield control to simulate real async streaming.
             yield chunk
 
 
 class FakeEmbedder:
-    """Hash-based deterministic L2-normalized embedder for offline tests."""
+    """Deterministic, hash-based L2-normalized embedder for offline tests."""
 
     def __init__(self, dim: int = 768) -> None:
         self.dim = dim
 
     def _hash_vector(self, text: str) -> list[float]:
+        """Expand SHA-256 digests into `dim` floats and normalize to unit length."""
         values: list[float] = []
         counter = 0
         while len(values) < self.dim:
@@ -177,16 +191,16 @@ class FakeEmbedder:
         return [v / norm for v in values]
 
     async def embed_documents(self, texts: list[str]) -> list[list[float]]:
-        """Generate deterministic embeddings for document texts."""
+        """Return deterministic document vectors."""
         return [self._hash_vector(f"doc:{t}") for t in texts]
 
     async def embed_query(self, text: str) -> list[float]:
-        """Generate a deterministic embedding for a query string."""
+        """Return a deterministic query vector."""
         return self._hash_vector(f"query:{text}")
 
 
 def _is_transient_error(exc: Exception) -> bool:
-    """Return True if an exception looks like a rate-limit or transient network error."""
+    """Check whether an API error looks temporary (rate limit, timeout, 5xx)."""
     if isinstance(exc, (TimeoutError, ConnectionError)):
         return True
     msg = str(exc).lower()
@@ -202,7 +216,7 @@ async def _with_retry(
     max_tries: int = 3,
     base_delay_s: float = 0.5,
 ) -> Any:
-    """Execute an async callable with exponential backoff on transient errors."""
+    """Retry an async call up to `max_tries` with exponential backoff (0.5s, 1s, ...)."""
     last_exc: Exception | None = None
     for attempt in range(max_tries):
         try:
@@ -217,7 +231,7 @@ async def _with_retry(
 
 
 class GeminiLLM:
-    """Google GenAI async LLM client with retry and structured output support."""
+    """Live Google Gemini chat client backed by the official `google-genai` SDK."""
 
     def __init__(self, api_key: str, model: str) -> None:
         from google import genai
@@ -228,7 +242,7 @@ class GeminiLLM:
     async def structured(
         self, prompt: str, schema: type[T], *, system: str | None = None
     ) -> T:
-        """Generate a response conforming to a Pydantic schema."""
+        """Ask Gemini for JSON constrained to a Pydantic model schema."""
         from google.genai import types
 
         config = types.GenerateContentConfig(
@@ -254,7 +268,7 @@ class GeminiLLM:
         return schema.model_validate_json(response.text or "{}")
 
     async def text(self, prompt: str, *, system: str | None = None) -> str:
-        """Generate a plain-text response."""
+        """Generate a complete plain-text response."""
         from google.genai import types
 
         config = types.GenerateContentConfig(
@@ -275,7 +289,7 @@ class GeminiLLM:
     async def stream_text(
         self, prompt: str, *, system: str | None = None
     ) -> AsyncIterator[str]:
-        """Stream text chunks from Gemini."""
+        """Yield text chunks progressively as Gemini streams them."""
         from google.genai import types
 
         config = types.GenerateContentConfig(
@@ -284,6 +298,8 @@ class GeminiLLM:
         )
 
         async def _open_stream() -> Any:
+            # In google-genai v3.x, `generate_content_stream` is a coroutine
+            # returning an AsyncIterator, so we await it before iterating.
             return await self._client.aio.models.generate_content_stream(
                 model=self._model,
                 contents=prompt,
@@ -298,7 +314,7 @@ class GeminiLLM:
 
 
 class GeminiEmbedder:
-    """Google GenAI async embedder with document/query task types and retry."""
+    """Live Google Gemini embedder using retrieval-specific task types."""
 
     def __init__(self, api_key: str, model: str, dim: int) -> None:
         from google import genai
@@ -327,19 +343,19 @@ class GeminiEmbedder:
         return [list(emb.values) for emb in embeddings]
 
     async def embed_documents(self, texts: list[str]) -> list[list[float]]:
-        """Embed document chunks with RETRIEVAL_DOCUMENT task type."""
+        """Embed document chunks with `RETRIEVAL_DOCUMENT` task type."""
         if not texts:
             return []
         return await self._embed(texts, "RETRIEVAL_DOCUMENT")
 
     async def embed_query(self, text: str) -> list[float]:
-        """Embed a search query with RETRIEVAL_QUERY task type."""
+        """Embed a user query with `RETRIEVAL_QUERY` task type."""
         vectors = await self._embed([text], "RETRIEVAL_QUERY")
         return vectors[0]
 
 
 def get_llm_client(cfg: Any | None = None) -> LLMClient:
-    """Return FakeLLM when FAKE_MODELS=1, otherwise GeminiLLM."""
+    """Factory returning `FakeLLM` in fake mode or `GeminiLLM` in live mode."""
     from backend.core.config import settings as default_settings
 
     active = cfg or default_settings
@@ -349,7 +365,7 @@ def get_llm_client(cfg: Any | None = None) -> LLMClient:
 
 
 def get_embedder(cfg: Any | None = None) -> Embedder:
-    """Return FakeEmbedder when FAKE_MODELS=1, otherwise GeminiEmbedder."""
+    """Factory returning `FakeEmbedder` in fake mode or `GeminiEmbedder` in live mode."""
     from backend.core.config import settings as default_settings
 
     active = cfg or default_settings

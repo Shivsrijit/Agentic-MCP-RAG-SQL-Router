@@ -1,4 +1,11 @@
-"""AST-based SQL guardrails for read-only PostgreSQL execution."""
+"""AST-based SQL guardrails for safe, read-only PostgreSQL execution.
+
+Why not use simple regex/keyword checks?
+Regexes are easy to bypass (e.g., DML hidden inside a `WITH ...` CTE or
+comment obfuscation like `SEL/**/ECT`). Instead, we tokenize and parse the
+query into a PostgreSQL AST with `sqlglot`, walk *every single node* in the tree,
+and only rewrite/return queries that pass all structural rules.
+"""
 
 from __future__ import annotations
 
@@ -8,6 +15,7 @@ from sqlglot.dialects.postgres import Postgres
 from sqlglot.errors import ParseError, TokenError
 from sqlglot.tokens import TokenType
 
+# Only business tables are readable; system catalogs and unknown tables are blocked.
 ALLOWED_TABLES: frozenset[str] = frozenset(
     {
         "customers",
@@ -18,6 +26,7 @@ ALLOWED_TABLES: frozenset[str] = frozenset(
     }
 )
 
+# Dangerous built-ins (timing side-channels, local file access, config mutation, outbound DB links).
 BLOCKED_FUNCTIONS: frozenset[str] = frozenset(
     {
         "pg_sleep",
@@ -36,6 +45,7 @@ BLOCKED_FUNCTIONS: frozenset[str] = frozenset(
     }
 )
 
+# AST node types that are never allowed anywhere in a read-only query (even nested in CTEs).
 _DISALLOWED_NODE_NAMES: tuple[str, ...] = (
     "Insert",
     "Update",
@@ -67,11 +77,11 @@ _DISALLOWED_NODE_TYPES: tuple[type[exp.Expression], ...] = tuple(
 
 
 class SQLValidationError(ValueError):
-    """Raised when a SQL query violates read-only AST guardrails."""
+    """Raised whenever a SQL query breaks any read-only guardrail rule."""
 
 
 def _check_single_statement_tokens(sql: str) -> None:
-    """Reject stacked statements or trailing tokens/comments after a semicolon."""
+    """Reject stacked queries (multiple `;`) or trailing comments/SQL after `;`."""
     try:
         tokens = Postgres().tokenize(sql)
     except TokenError as exc:
@@ -82,12 +92,14 @@ def _check_single_statement_tokens(sql: str) -> None:
         raise SQLValidationError("Multiple SQL statements are not allowed.")
     if semicolon_indices:
         idx = semicolon_indices[0]
+        # Using `tokens[idx].end` avoids false positives on semicolons inside quoted strings,
+        # while still catching trailing payloads like `SELECT ...; --`.
         if idx < len(tokens) - 1 or sql[tokens[idx].end + 1 :].strip():
             raise SQLValidationError("Trailing SQL or comments after semicolon are not allowed.")
 
 
 def _validate_root_query(node: exp.Expression) -> None:
-    """Ensure the root AST node is Select or a Union of Select/Union branches."""
+    """Allow only `SELECT`, or `UNION` whose branches are `SELECT`/`UNION`."""
     if isinstance(node, exp.Select):
         return
     if isinstance(node, exp.Union):
@@ -98,7 +110,7 @@ def _validate_root_query(node: exp.Expression) -> None:
 
 
 def _collect_cte_names(tree: exp.Expression) -> set[str]:
-    """Return lowercase CTE alias names defined in the query."""
+    """Collect CTE aliases (e.g., `WITH recent AS (...)`) so they aren't flagged as unknown tables."""
     cte_names: set[str] = set()
     for cte in tree.find_all(exp.CTE):
         alias = cte.alias_or_name
@@ -108,7 +120,7 @@ def _collect_cte_names(tree: exp.Expression) -> set[str]:
 
 
 def _validate_nodes(tree: exp.Expression, cte_names: set[str]) -> None:
-    """Walk every AST node and enforce DML, table, function, and lock restrictions."""
+    """Walk the entire AST and enforce DML, table allowlist, and function blocklist rules."""
     for node in tree.walk():
         if isinstance(node, _DISALLOWED_NODE_TYPES):
             raise SQLValidationError(
@@ -116,6 +128,7 @@ def _validate_nodes(tree: exp.Expression, cte_names: set[str]) -> None:
             )
 
         if isinstance(node, exp.Table):
+            # Reject schema-qualified names like `pg_catalog.pg_tables` or `public.orders`.
             if node.db or node.catalog:
                 raise SQLValidationError(
                     f"Schema-qualified tables are not allowed: {node.sql(dialect='postgres')}."
@@ -126,6 +139,7 @@ def _validate_nodes(tree: exp.Expression, cte_names: set[str]) -> None:
             if table_name not in ALLOWED_TABLES and table_name not in cte_names:
                 raise SQLValidationError(f"Table '{node.name}' is not in the allowlist.")
 
+        # Check both known sqlglot functions (`exp.Func`) and unparsed Postgres functions (`exp.Anonymous`).
         if isinstance(node, exp.Anonymous):
             func_name = (node.name or str(node.this or "")).lower()
             _validate_function_name(func_name)
@@ -135,7 +149,7 @@ def _validate_nodes(tree: exp.Expression, cte_names: set[str]) -> None:
 
 
 def _validate_function_name(func_name: str) -> None:
-    """Reject dangerous PostgreSQL system/file/network functions."""
+    """Block dangerous built-ins and anything prefixed with `pg_`, `lo_`, or `dblink`."""
     if not func_name:
         return
     if (
@@ -147,8 +161,12 @@ def _validate_function_name(func_name: str) -> None:
         raise SQLValidationError(f"Function '{func_name}' is blocked.")
 
 
-def _enforce_limit(tree: exp.Select | exp.Union, default_limit: int, max_limit: int) -> exp.Select | exp.Union:
-    """Inject default_limit if missing, or clamp existing limit to max_limit."""
+def _enforce_limit(
+    tree: exp.Select | exp.Union,
+    default_limit: int,
+    max_limit: int,
+) -> exp.Select | exp.Union:
+    """Ensure every query has a bounded `LIMIT` (inject default or clamp high limits)."""
     limit_node = tree.args.get("limit")
     if limit_node is None:
         return tree.limit(default_limit)
@@ -165,7 +183,7 @@ def _enforce_limit(tree: exp.Select | exp.Union, default_limit: int, max_limit: 
             limit_node.set("expression", exp.Literal.number(max_limit))
         return tree
 
-    # Non-integer LIMIT (e.g., LIMIT ALL or expression): clamp to max_limit
+    # Clamp non-integer limits (such as `LIMIT ALL`) down to `max_limit`.
     limit_node.set("expression", exp.Literal.number(max_limit))
     return tree
 
@@ -177,7 +195,12 @@ def validate_and_rewrite(
     default_limit: int = 50,
     max_limit: int = 200,
 ) -> str:
-    """Return a safe, rewritten SELECT string or raise SQLValidationError."""
+    """Validate a PostgreSQL query and return a safe, limit-bounded SELECT string.
+
+    Raises:
+        SQLValidationError: If the query is empty, too long, non-SELECT, uses
+            disallowed tables/functions/locks, or attempts statement stacking.
+    """
     if not isinstance(sql, str) or not sql.strip():
         raise SQLValidationError("SQL query must not be empty.")
     if len(sql) > max_len:

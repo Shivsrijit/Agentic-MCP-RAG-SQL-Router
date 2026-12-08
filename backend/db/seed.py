@@ -1,4 +1,10 @@
-"""Deterministic, idempotent database seed script for the E-Commerce Operations demo."""
+"""Deterministic, idempotent database seed script for E-Commerce Operations.
+
+Generates ~40 customers, 25 products, ~150 orders, ~40 refunds, and ~30 tickets
+relative to the date the script runs. Data generation (`generate_seed_data`) is
+kept pure and separate from Postgres I/O (`seed_database`) so unit tests can
+verify all dataset guarantees completely offline.
+"""
 
 from __future__ import annotations
 
@@ -31,6 +37,8 @@ LAST_NAMES = [
 TIERS = ["Standard", "Silver", "Gold"]
 REGIONS = ["North America", "Europe", "APAC", "LATAM"]
 
+# Realistic catalog spanning Electronics, Apparel, and Home.
+# Several Electronics items are priced above $200 so policy-threshold queries have clear hits.
 PRODUCTS_CATALOG: list[tuple[str, str, str, Decimal]] = [
     ("ELC-1001", "Noise-Cancelling Headphones Pro", "Electronics", Decimal("299.00")),
     ("ELC-1002", "4K UltraSharp Monitor 27-inch", "Electronics", Decimal("449.00")),
@@ -73,7 +81,7 @@ TICKET_SUBJECTS = [
 
 @dataclass(frozen=True)
 class SeedDataset:
-    """In-memory representation of generated seed rows."""
+    """All generated rows grouped by table name."""
 
     customers: list[dict[str, Any]]
     products: list[dict[str, Any]]
@@ -83,7 +91,7 @@ class SeedDataset:
 
 
 def _month_bounds(ref_date: date) -> tuple[date, date, date, date]:
-    """Return (last_month_start, last_month_end, this_month_start, ref_date)."""
+    """Return `(last_month_start, last_month_end, this_month_start, ref_date)`."""
     this_month_start = ref_date.replace(day=1)
     last_month_end = this_month_start - timedelta(days=1)
     last_month_start = last_month_end.replace(day=1)
@@ -91,7 +99,7 @@ def _month_bounds(ref_date: date) -> tuple[date, date, date, date]:
 
 
 def _pick_date_in_range(rng: random.Random, start: date, end: date) -> date:
-    """Return a deterministic random date in [start, end]."""
+    """Pick a deterministic random date between `start` and `end` inclusive."""
     span = max((end - start).days, 0)
     return start + timedelta(days=rng.randint(0, span))
 
@@ -105,8 +113,9 @@ def is_policy_violation(
     item_opened: bool,
     manager_approved: bool,
 ) -> bool:
-    """Evaluate return policy compliance per Section 6.2/6.3 rules."""
+    """Check whether a refund breaks our standard return & refund policy rules."""
     if category == "Electronics":
+        # Electronics must remain unopened to qualify for return.
         if item_opened:
             return True
         max_days = 30 if tier == "Gold" else 14
@@ -115,16 +124,17 @@ def is_policy_violation(
 
     if days_after_delivery > max_days:
         return True
+    # Any refund over $200 requires explicit manager approval.
     return refund_amount > Decimal("200.00") and not manager_approved
 
 
 def generate_seed_data(ref_date: date | None = None, seed: int = 42) -> SeedDataset:
-    """Generate reproducible E-Commerce Operations seed rows relative to ref_date."""
+    """Build deterministic demo data anchored to `ref_date` (defaults to today)."""
     rng = random.Random(seed)
     today = ref_date or date.today()
     last_m_start, last_m_end, this_m_start, this_m_end = _month_bounds(today)
 
-    # 1. 40 customers
+    # 1. Create 40 customers across all tiers and regions.
     customers: list[dict[str, Any]] = []
     for idx in range(40):
         tier = TIERS[idx % len(TIERS)] if idx < 18 else rng.choice(TIERS)
@@ -142,7 +152,7 @@ def generate_seed_data(ref_date: date | None = None, seed: int = 42) -> SeedData
             }
         )
 
-    # 2. 25 products
+    # 2. Load the 25 catalog products.
     products: list[dict[str, Any]] = []
     for idx, (sku, name, category, price) in enumerate(PRODUCTS_CATALOG, start=1):
         products.append(
@@ -155,8 +165,16 @@ def generate_seed_data(ref_date: date | None = None, seed: int = 42) -> SeedData
             }
         )
 
-    electronics_ids = [p["product_id"] for p in products if p["category"] == "Electronics" and p["price"] > Decimal("200.00")]
-    non_electronics_high_ids = [p["product_id"] for p in products if p["category"] != "Electronics" and p["price"] > Decimal("200.00")]
+    electronics_ids = [
+        p["product_id"]
+        for p in products
+        if p["category"] == "Electronics" and p["price"] > Decimal("200.00")
+    ]
+    non_electronics_high_ids = [
+        p["product_id"]
+        for p in products
+        if p["category"] != "Electronics" and p["price"] > Decimal("200.00")
+    ]
     non_gold_customer_ids = [c["customer_id"] for c in customers if c["tier"] != "Gold"]
     gold_customer_ids = [c["customer_id"] for c in customers if c["tier"] == "Gold"]
 
@@ -175,6 +193,7 @@ def generate_seed_data(ref_date: date | None = None, seed: int = 42) -> SeedData
         reason: str,
         quantity: int = 1,
     ) -> None:
+        """Helper that creates a matching `orders` row and `refunds` row with consistent dates."""
         product = products[product_id - 1]
         total = product["price"] * quantity
         delivered_date = refund_date - timedelta(days=days_after_delivery)
@@ -206,24 +225,18 @@ def generate_seed_data(ref_date: date | None = None, seed: int = 42) -> SeedData
             }
         )
 
-    # Curated last-month refunds (> $200 violations + compliant) for flagship hybrid query
+    # 3a. Curated policy violations in "last month" for our flagship hybrid demo query:
+    #     "Which customers had refunds exceeding $200 last month, and did any violate policy?"
     violation_specs = [
-        # Electronics opened + >$200 without manager approval
         (non_gold_customer_ids[0], electronics_ids[0], 6, True, False, True, "Audio distortion reported after opening box"),
-        # Electronics late return (>14 days for Standard/Silver) + opened
         (non_gold_customer_ids[1], electronics_ids[1], 19, True, True, True, "Dead pixel noticed late, packaging opened"),
-        # Electronics >$200 unopened, within 14d, missing manager approval
         (non_gold_customer_ids[2], electronics_ids[2], 8, False, False, True, "Customer changed mind after delivery"),
-        # Gold electronics opened (still violates unopened rule)
         (gold_customer_ids[0], electronics_ids[3], 12, True, True, True, "Opened smartwatch band did not fit"),
-        # Gold electronics >30 days late
         (gold_customer_ids[1], electronics_ids[4], 34, False, True, False, "Late return past 30-day Gold electronics window"),
     ]
+    last_m_span = max((last_m_end - last_m_start).days, 1)
     for idx, (cid, pid, days_after, opened, mgr, appr, reason) in enumerate(violation_specs):
-        rdate = _pick_date_in_range(rng, last_m_start, last_m_end)
-        # Spread deterministically across last month
-        span = max((last_m_end - last_m_start).days, 1)
-        rdate = last_m_start + timedelta(days=(idx * 5) % span)
+        rdate = last_m_start + timedelta(days=(idx * 5) % last_m_span)
         _add_refund_case(
             customer_id=cid,
             product_id=pid,
@@ -235,15 +248,14 @@ def generate_seed_data(ref_date: date | None = None, seed: int = 42) -> SeedData
             reason=reason,
         )
 
-    # Compliant refunds > $200 in last month so queries must discriminate
+    # 3b. Compliant >$200 refunds in last month so the agent has to distinguish compliant vs. violating.
     compliant_specs = [
         (gold_customer_ids[2], electronics_ids[0], 10, False, True, True, "Sealed headphones returned within Gold window"),
         (non_gold_customer_ids[3], electronics_ids[1], 5, False, True, True, "Unopened monitor return with manager sign-off"),
         (non_gold_customer_ids[4], non_electronics_high_ids[0], 11, True, True, True, "Wrong jacket size, manager approved"),
     ]
     for idx, (cid, pid, days_after, opened, mgr, appr, reason) in enumerate(compliant_specs):
-        span = max((last_m_end - last_m_start).days, 1)
-        rdate = last_m_start + timedelta(days=(idx * 7 + 2) % span)
+        rdate = last_m_start + timedelta(days=(idx * 7 + 2) % last_m_span)
         _add_refund_case(
             customer_id=cid,
             product_id=pid,
@@ -255,7 +267,7 @@ def generate_seed_data(ref_date: date | None = None, seed: int = 42) -> SeedData
             reason=reason,
         )
 
-    # Additional refunds across last month and current month to reach 40 total refunds
+    # 3c. Fill up to 40 total refunds spread across last month and the current month.
     reasons_pool = [
         "Wrong size ordered",
         "Arrived with cosmetic scratch",
@@ -264,13 +276,12 @@ def generate_seed_data(ref_date: date | None = None, seed: int = 42) -> SeedData
         "Defective power adapter",
     ]
     while len(refunds) < 40:
-        idx = len(refunds)
-        in_current_month = idx % 2 == 0
-        if in_current_month:
-            rdate = _pick_date_in_range(rng, this_m_start, this_m_end)
-        else:
-            rdate = _pick_date_in_range(rng, last_m_start, last_m_end)
-
+        in_current_month = len(refunds) % 2 == 0
+        rdate = (
+            _pick_date_in_range(rng, this_m_start, this_m_end)
+            if in_current_month
+            else _pick_date_in_range(rng, last_m_start, last_m_end)
+        )
         customer = rng.choice(customers)
         product = rng.choice(products)
         days_after = rng.randint(2, 22)
@@ -289,7 +300,7 @@ def generate_seed_data(ref_date: date | None = None, seed: int = 42) -> SeedData
             reason=rng.choice(reasons_pool),
         )
 
-    # Remaining orders to reach 150 orders over the last ~4 months
+    # 4. Generate remaining orders up to 150 over the past ~4 months.
     four_months_ago = today - timedelta(days=120)
     statuses = ["Delivered", "Delivered", "Delivered", "Shipped", "Cancelled"]
     while len(orders) < 150:
@@ -301,7 +312,7 @@ def generate_seed_data(ref_date: date | None = None, seed: int = 42) -> SeedData
         delivered_date: date | None = None
         if status == "Delivered":
             cand = odate + timedelta(days=rng.randint(2, 7))
-            delivered_date = cand if cand <= today else today
+            delivered_date = min(cand, today)
         orders.append(
             {
                 "order_id": len(orders) + 1,
@@ -315,7 +326,7 @@ def generate_seed_data(ref_date: date | None = None, seed: int = 42) -> SeedData
             }
         )
 
-    # 30 support tickets
+    # 5. Attach 30 support tickets to existing orders.
     support_tickets: list[dict[str, Any]] = []
     ticket_statuses = ["Open", "Pending", "Resolved"]
     ticket_priorities = ["Low", "Medium", "High"]
@@ -347,10 +358,11 @@ def generate_seed_data(ref_date: date | None = None, seed: int = 42) -> SeedData
 
 
 def seed_database(database_url: str, ref_date: date | None = None) -> SeedDataset:
-    """Truncate and re-seed all tables idempotently using DATABASE_URL_ADMIN."""
+    """Truncate all tables and insert a fresh seed dataset idempotently."""
     dataset = generate_seed_data(ref_date=ref_date)
     with psycopg.connect(database_url) as conn:
         with conn.cursor() as cur:
+            # Wipe and reset serial IDs so re-running never creates duplicate rows.
             cur.execute(
                 "TRUNCATE TABLE support_tickets, refunds, orders, products, customers "
                 "RESTART IDENTITY CASCADE;"
@@ -391,7 +403,7 @@ def seed_database(database_url: str, ref_date: date | None = None) -> SeedDatase
 
 
 def main() -> None:
-    """CLI entrypoint for seeding PostgreSQL."""
+    """CLI entrypoint for seeding PostgreSQL using `DATABASE_URL_ADMIN`."""
     load_dotenv()
     db_url = os.getenv(
         "DATABASE_URL_ADMIN",

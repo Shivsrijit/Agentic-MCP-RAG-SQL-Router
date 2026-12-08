@@ -1,4 +1,9 @@
-"""Read-only PostgreSQL MCP server exposed over streamable HTTP."""
+"""Read-only PostgreSQL MCP server exposed over streamable HTTP (port 8002, `/mcp`).
+
+This process sits between the LangGraph agent and PostgreSQL. It exposes two
+MCP tools—`get_database_schema` and `run_read_only_query`—and pairs AST
+validation (`sql_guardrails.py`) with a read-only Postgres role and transaction.
+"""
 
 from __future__ import annotations
 
@@ -16,7 +21,11 @@ from fastmcp import FastMCP
 from psycopg_pool import AsyncConnectionPool
 
 from backend.core.logging import get_logger, setup_logging
-from mcp_servers.sql_guardrails import ALLOWED_TABLES, SQLValidationError, validate_and_rewrite
+from backend.mcp_servers.sql_guardrails import (
+    ALLOWED_TABLES,
+    SQLValidationError,
+    validate_and_rewrite,
+)
 
 logger = get_logger("mcp.sql_server")
 
@@ -25,7 +34,7 @@ DEFAULT_MAX_OUTPUT_BYTES = 65536
 
 
 def _serialize_value(value: Any) -> Any:
-    """Convert Postgres/Python types to JSON-serializable primitives."""
+    """Convert Postgres/Python types (Decimal, date, datetime) into JSON-safe values."""
     if value is None or isinstance(value, (bool, int, float, str)):
         return value
     if isinstance(value, Decimal):
@@ -38,7 +47,7 @@ def _serialize_value(value: Any) -> Any:
 
 
 def _short_db_error(exc: Exception) -> str:
-    """Return a concise, single-line database error without stack traces."""
+    """Extract a clean one-line error message without leaking stack traces."""
     msg = str(exc).strip().splitlines()[0] if str(exc).strip() else type(exc).__name__
     return msg[:300]
 
@@ -48,9 +57,8 @@ def _cap_rows_by_bytes(
     rows: list[list[Any]],
     max_bytes: int,
 ) -> tuple[list[list[Any]], bool]:
-    """Truncate serialized rows if the payload exceeds max_bytes."""
+    """Drop trailing rows if the serialized JSON payload would exceed `max_bytes`."""
     kept: list[list[Any]] = []
-    # Reserve space for envelope keys + columns
     used = len(json.dumps({"columns": columns, "rows": []}).encode())
     for row in rows:
         encoded_row = json.dumps(row).encode()
@@ -62,7 +70,7 @@ def _cap_rows_by_bytes(
 
 
 async def fetch_database_schema(pool: Any) -> dict[str, Any]:
-    """Inspect allowlisted public tables, columns, comments, and foreign keys."""
+    """Read columns, types, comments, and foreign keys for allowlisted tables only."""
     allowed = sorted(ALLOWED_TABLES)
     columns_sql = """
         SELECT
@@ -140,12 +148,14 @@ async def execute_read_only_query(
     statement_timeout_ms: int = DEFAULT_STATEMENT_TIMEOUT_MS,
     max_output_bytes: int = DEFAULT_MAX_OUTPUT_BYTES,
 ) -> dict[str, Any]:
-    """Validate SQL via AST guardrails and execute inside a read-only transaction."""
+    """Validate SQL through AST guardrails, then execute inside a read-only transaction."""
+    # Step 1: Reject unsafe/non-SELECT SQL before ever touching the database.
     try:
         safe_sql = validate_and_rewrite(sql)
     except SQLValidationError as exc:
         return {"ok": False, "error_type": "validation", "message": str(exc)}
 
+    # Step 2: Run inside an explicit read-only transaction with a hard timeout.
     try:
         async with pool.connection() as conn, conn.transaction(), conn.cursor() as cur:
             await cur.execute("SET TRANSACTION READ ONLY")
@@ -157,6 +167,7 @@ async def execute_read_only_query(
         logger.warning("sql_execution_failed", extra={"error": _short_db_error(exc)})
         return {"ok": False, "error_type": "execution", "message": _short_db_error(exc)}
 
+    # Step 3: Serialize values and cap response size so huge result sets don't blow context.
     serialized_rows = [[_serialize_value(cell) for cell in row] for row in raw_rows]
     capped_rows, truncated = _cap_rows_by_bytes(columns, serialized_rows, max_output_bytes)
 
@@ -174,13 +185,13 @@ _pool: AsyncConnectionPool | None = None
 
 
 def set_pool(pool: Any) -> None:
-    """Inject a custom connection pool (primarily for testing)."""
+    """Inject a custom/mock connection pool (used by unit tests)."""
     global _pool
     _pool = pool
 
 
 def get_pool() -> Any:
-    """Return the active connection pool or raise a clear runtime error."""
+    """Return the active pool or raise if the server lifespan hasn't started."""
     if _pool is None:
         raise RuntimeError("SQL connection pool is not initialized.")
     return _pool
@@ -188,8 +199,9 @@ def get_pool() -> Any:
 
 @asynccontextmanager
 async def _lifespan(_server: FastMCP) -> AsyncIterator[None]:
-    """Open and close the async PostgreSQL pool cleanly with server lifespan."""
+    """Open the PostgreSQL pool on server startup and close it on shutdown."""
     global _pool
+    # If a test already injected a fake pool, leave it untouched.
     if _pool is not None:
         yield
         return
@@ -248,7 +260,7 @@ async def run_read_only_query(sql: str) -> dict[str, Any]:
 
 
 def main() -> None:
-    """Run the SQL MCP server over streamable HTTP."""
+    """Start the SQL MCP server over streamable HTTP."""
     load_dotenv()
     setup_logging(os.getenv("LOG_LEVEL", "INFO"))
     host = os.getenv("SQL_MCP_HOST", "0.0.0.0")

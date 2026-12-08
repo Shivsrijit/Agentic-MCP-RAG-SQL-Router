@@ -2,8 +2,10 @@
 
 from __future__ import annotations
 
+import asyncio
 import json
 import os
+import socket
 from contextlib import asynccontextmanager
 from datetime import date
 from decimal import Decimal
@@ -11,17 +13,23 @@ from typing import Any
 
 import psycopg
 import pytest
+import uvicorn
 from fastmcp import Client
 
-from mcp_servers import sql_server
+from backend.mcp_servers import sql_server
+from backend.scripts.mcp_smoke import smoke_sql
 
 
 class _ColumnDesc:
+    """Minimal stand-in for psycopg's `Column` descriptor."""
+
     def __init__(self, name: str) -> None:
         self.name = name
 
 
 class _FakeCursor:
+    """In-memory async cursor simulating schema inspection, queries, and DB errors."""
+
     def __init__(self, handlers: dict[str, Any]) -> None:
         self._handlers = handlers
         self.description: list[_ColumnDesc] | None = None
@@ -42,11 +50,22 @@ class _FakeCursor:
             self._rows = []
             return
         if "FROM INFORMATION_SCHEMA.COLUMNS" in upper:
-            self.description = [_ColumnDesc("table_name"), _ColumnDesc("column_name"), _ColumnDesc("data_type"), _ColumnDesc("is_nullable"), _ColumnDesc("column_comment")]
+            self.description = [
+                _ColumnDesc("table_name"),
+                _ColumnDesc("column_name"),
+                _ColumnDesc("data_type"),
+                _ColumnDesc("is_nullable"),
+                _ColumnDesc("column_comment"),
+            ]
             self._rows = self._handlers.get("schema_cols", [])
             return
         if "FROM INFORMATION_SCHEMA.TABLE_CONSTRAINTS" in upper:
-            self.description = [_ColumnDesc("table_name"), _ColumnDesc("column_name"), _ColumnDesc("foreign_table_name"), _ColumnDesc("foreign_column_name")]
+            self.description = [
+                _ColumnDesc("table_name"),
+                _ColumnDesc("column_name"),
+                _ColumnDesc("foreign_table_name"),
+                _ColumnDesc("foreign_column_name"),
+            ]
             self._rows = self._handlers.get("schema_fks", [])
             return
         if "NONEXISTENT_COLUMN" in upper:
@@ -84,6 +103,7 @@ class _FakePool:
 
 
 def _unwrap(result: Any) -> dict[str, Any]:
+    """Pull the JSON dict out of FastMCP's tool result wrapper."""
     if getattr(result, "structured_content", None) is not None:
         return result.structured_content
     if getattr(result, "data", None) is not None:
@@ -92,7 +112,7 @@ def _unwrap(result: Any) -> dict[str, Any]:
 
 
 async def test_sql_mcp_tools_unit_success_and_validation() -> None:
-    """FastMCP Client invokes get_database_schema and run_read_only_query without Docker."""
+    """Verify tool discovery, schema metadata, query serialization, and guardrail blocks."""
     handlers = {
         "schema_cols": [
             ("refunds", "refund_id", "integer", False, None),
@@ -130,17 +150,14 @@ async def test_sql_mcp_tools_unit_success_and_validation() -> None:
             bad_val = _unwrap(
                 await client.call_tool("run_read_only_query", {"sql": "DROP TABLE orders"})
             )
-            assert bad_val == {
-                "ok": False,
-                "error_type": "validation",
-                "message": bad_val["message"],
-            }
+            assert bad_val["ok"] is False
+            assert bad_val["error_type"] == "validation"
     finally:
         sql_server.set_pool(None)
 
 
 async def test_sql_mcp_execution_error_and_truncation() -> None:
-    """Database errors return error_type='execution' without stack traces; large outputs truncate."""
+    """DB errors return short `execution` errors (no tracebacks), and large payloads truncate."""
     err_pool = _FakePool({"error": psycopg.ProgrammingError('column "bad_col" does not exist')})
     res = await sql_server.execute_read_only_query(err_pool, "SELECT bad_col FROM orders")
     assert res["ok"] is False
@@ -159,14 +176,8 @@ async def test_sql_mcp_execution_error_and_truncation() -> None:
 
 
 async def test_sql_mcp_streamable_http_and_smoke_script(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Smoke script exercises sql-mcp over real streamable HTTP transport."""
-    import asyncio
-    import socket
-
-    import uvicorn
-
-    from scripts.mcp_smoke import smoke_sql
-
+    """Boot the real FastMCP ASGI app on localhost and run `smoke_sql` over HTTP."""
+    # Bypass any sandbox HTTP_PROXY for local loopback requests.
     monkeypatch.setenv("NO_PROXY", "127.0.0.1,localhost")
     monkeypatch.setenv("no_proxy", "127.0.0.1,localhost")
 

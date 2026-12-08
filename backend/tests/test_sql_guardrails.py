@@ -1,11 +1,12 @@
-"""Test-driven specification for SQL AST guardrails (Phase 2)."""
+"""Test-driven suite for SQL AST guardrails (Phase 2)."""
 
 from __future__ import annotations
 
 import pytest
 
-from mcp_servers.sql_guardrails import SQLValidationError, validate_and_rewrite
+from backend.mcp_servers.sql_guardrails import SQLValidationError, validate_and_rewrite
 
+# Every dangerous, obfuscated, schema-qualified, or non-SELECT SQL pattern must be rejected.
 REJECTED_QUERIES = [
     "DROP TABLE orders",
     "DELETE FROM refunds",
@@ -59,7 +60,7 @@ def test_rejects_unsafe_or_disallowed_sql(sql: str) -> None:
 
 
 def test_rejects_query_exceeding_max_len() -> None:
-    """Queries longer than max_len must raise SQLValidationError."""
+    """Queries longer than `max_len` are rejected before parsing."""
     long_sql = "SELECT order_id FROM orders WHERE " + "1 = 1 AND " * 500 + "1 = 1"
     assert len(long_sql) > 4000
     with pytest.raises(SQLValidationError):
@@ -67,14 +68,14 @@ def test_rejects_query_exceeding_max_len() -> None:
 
 
 def test_accepts_simple_select_and_injects_default_limit() -> None:
-    """Simple SELECT without LIMIT gets LIMIT 50 injected."""
+    """Queries without a LIMIT receive `LIMIT 50` automatically."""
     out = validate_and_rewrite("SELECT order_id, total_amount FROM orders")
     assert "LIMIT 50" in out.upper()
     assert "orders" in out
 
 
 def test_accepts_join_across_allowed_tables() -> None:
-    """Joins across allowlisted tables are accepted."""
+    """Joins across allowlisted tables are allowed."""
     sql = (
         "SELECT c.full_name, o.total_amount "
         "FROM customers c JOIN orders o ON c.customer_id = o.customer_id"
@@ -85,7 +86,7 @@ def test_accepts_join_across_allowed_tables() -> None:
 
 
 def test_accepts_aggregation_with_group_by() -> None:
-    """Aggregations with GROUP BY are accepted."""
+    """Aggregations with GROUP BY pass validation."""
     sql = "SELECT category, COUNT(*) AS cnt FROM products GROUP BY category"
     out = validate_and_rewrite(sql)
     assert "GROUP BY" in out.upper()
@@ -93,15 +94,15 @@ def test_accepts_aggregation_with_group_by() -> None:
 
 
 def test_accepts_select_only_cte() -> None:
-    """CTEs containing only SELECT statements are accepted and CTE alias is allowed."""
+    """Read-only CTEs are accepted and their aliases don't trip the table allowlist."""
     sql = "WITH recent AS (SELECT order_id, customer_id FROM orders) SELECT * FROM recent"
     out = validate_and_rewrite(sql)
-    assert "WITH recent AS" in out or "WITH RECENT AS" in out.upper()
+    assert "WITH RECENT AS" in out.upper()
     assert "LIMIT 50" in out.upper()
 
 
 def test_accepts_subquery() -> None:
-    """Subqueries referencing allowlisted tables are accepted."""
+    """Subqueries over allowlisted tables are allowed."""
     sql = (
         "SELECT full_name FROM customers "
         "WHERE customer_id IN (SELECT customer_id FROM orders)"
@@ -111,7 +112,7 @@ def test_accepts_subquery() -> None:
 
 
 def test_accepts_date_filters() -> None:
-    """PostgreSQL date_trunc and INTERVAL expressions are accepted."""
+    """Standard Postgres date functions (`date_trunc`, `INTERVAL`) are allowed."""
     sql = (
         "SELECT refund_id, refund_amount FROM refunds "
         "WHERE refund_date >= date_trunc('month', CURRENT_DATE - INTERVAL '1 month')"
@@ -122,21 +123,21 @@ def test_accepts_date_filters() -> None:
 
 
 def test_keeps_existing_limit_within_max() -> None:
-    """Existing LIMIT <= max_limit is preserved."""
+    """A query with `LIMIT 10` keeps its smaller limit."""
     out = validate_and_rewrite("SELECT order_id FROM orders LIMIT 10")
     assert "LIMIT 10" in out.upper()
     assert "LIMIT 50" not in out.upper()
 
 
 def test_clamps_excessive_limit_to_max_limit() -> None:
-    """Existing LIMIT > max_limit is clamped down to max_limit."""
+    """A huge `LIMIT 100000` is clamped down to `max_limit` (200)."""
     out = validate_and_rewrite("SELECT order_id FROM orders LIMIT 100000", max_limit=200)
     assert "LIMIT 200" in out.upper()
     assert "100000" not in out
 
 
 def test_accepts_union_of_valid_selects() -> None:
-    """UNION of valid SELECT statements is accepted with LIMIT enforced."""
+    """UNION of two valid SELECTs is allowed and bounded by LIMIT."""
     sql = "SELECT customer_id FROM customers UNION SELECT customer_id FROM orders"
     out = validate_and_rewrite(sql)
     assert "UNION" in out.upper()
@@ -144,7 +145,7 @@ def test_accepts_union_of_valid_selects() -> None:
 
 
 def test_accepts_semicolon_inside_string_literal() -> None:
-    """A semicolon inside a quoted string literal is not treated as statement stacking."""
+    """Semicolons inside quoted literals should not be mistaken for stacked queries."""
     sql = "SELECT refund_id FROM refunds WHERE reason LIKE '%;%'"
     out = validate_and_rewrite(sql)
     assert "LIMIT 50" in out.upper()

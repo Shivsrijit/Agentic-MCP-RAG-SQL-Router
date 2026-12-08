@@ -1,4 +1,6 @@
--- Enterprise E-Commerce Operations schema and read-only agent role
+-- E-Commerce Operations schema and locked-down read-only role.
+-- Postgres runs every `.sql` file in `/docker-entrypoint-initdb.d` once when
+-- creating a fresh database volume.
 
 CREATE TABLE IF NOT EXISTS customers (
     customer_id SERIAL PRIMARY KEY,
@@ -49,11 +51,13 @@ CREATE TABLE IF NOT EXISTS support_tickets (
     created_at  TIMESTAMP DEFAULT CURRENT_TIMESTAMP
 );
 
+-- Column comments are surfaced by `get_database_schema` so the LLM knows business semantics.
 COMMENT ON COLUMN products.category IS 'Product category: Electronics, Apparel, or Home';
 COMMENT ON COLUMN refunds.days_after_delivery IS 'Days elapsed between delivery and refund request';
 COMMENT ON COLUMN refunds.item_opened IS 'True if the customer opened the product packaging';
 COMMENT ON COLUMN refunds.manager_approved IS 'Required true for refunds exceeding $200';
 
+-- Create the agent's read-only database user if it does not exist yet.
 DO $$
 BEGIN
     IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'readonly_agent') THEN
@@ -62,6 +66,8 @@ BEGIN
 END
 $$;
 
+-- Defense-in-depth: even if SQL guardrails were bypassed, Postgres itself
+-- rejects writes, DDL, schema creation, and slow runaway queries for this user.
 REVOKE CREATE ON SCHEMA public FROM PUBLIC;
 REVOKE ALL ON ALL TABLES IN SCHEMA public FROM readonly_agent;
 REVOKE ALL ON ALL SEQUENCES IN SCHEMA public FROM readonly_agent;

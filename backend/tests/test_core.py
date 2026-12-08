@@ -1,4 +1,4 @@
-"""Unit tests for Phase 0 core modules."""
+"""Unit tests for Phase 0 core utilities (config, fakes, date overrides, logging)."""
 
 from __future__ import annotations
 
@@ -17,7 +17,7 @@ class _SampleSchema(BaseModel):
 
 
 def test_settings_fails_fast_without_live_keys(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Settings must raise ValueError when FAKE_MODELS=0 and required keys are absent."""
+    """In live mode (`FAKE_MODELS=0`), missing Gemini/API keys should fail at startup."""
     monkeypatch.setenv("FAKE_MODELS", "0")
     monkeypatch.delenv("GEMINI_API_KEY", raising=False)
     monkeypatch.delenv("GEMINI_CHAT_MODEL", raising=False)
@@ -30,7 +30,7 @@ def test_settings_fails_fast_without_live_keys(monkeypatch: pytest.MonkeyPatch) 
 
 
 def test_settings_succeeds_in_fake_mode(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Settings loads cleanly with FAKE_MODELS=1 and no API keys."""
+    """In offline mode (`FAKE_MODELS=1`), empty keys and blank `EMBED_DIM` are allowed."""
     monkeypatch.setenv("FAKE_MODELS", "1")
     monkeypatch.delenv("GEMINI_API_KEY", raising=False)
     monkeypatch.setenv("EMBED_DIM", "")
@@ -41,7 +41,7 @@ def test_settings_succeeds_in_fake_mode(monkeypatch: pytest.MonkeyPatch) -> None
 
 
 async def test_fake_llm_and_embedder() -> None:
-    """FakeLLM supports queued responses and defaults; FakeEmbedder is deterministic."""
+    """FakeLLM plays back queued responses and FakeEmbedder gives repeatable vectors."""
     llm = FakeLLM(
         structured_responses=[_SampleSchema(route="sql", count=3)],
         text_responses=["hello world"],
@@ -52,6 +52,7 @@ async def test_fake_llm_and_embedder() -> None:
     assert first.route == "sql"
     assert first.count == 3
 
+    # Once the queue is empty, FakeLLM falls back to a valid default schema instance.
     default_obj = await llm.structured("q2", _SampleSchema)
     assert isinstance(default_obj, _SampleSchema)
 
@@ -67,14 +68,14 @@ async def test_fake_llm_and_embedder() -> None:
 
 
 def test_today_override() -> None:
-    """today_iso can be temporarily overridden for deterministic date tests."""
+    """`override_today` pins `today_iso()` only inside its `with` block."""
     with override_today("2025-05-15"):
         assert today_iso() == "2025-05-15"
     assert today_iso() != "2025-05-15"
 
 
 def test_redact_secrets() -> None:
-    """Secret patterns are masked before logging."""
+    """Sensitive key patterns must be replaced before writing log records."""
     masked = redact_secrets("api_key=supersecret123 AIzaSyDummyKeyValue1234567890")
     assert "supersecret123" not in masked
     assert "AIzaSyDummyKeyValue" not in masked

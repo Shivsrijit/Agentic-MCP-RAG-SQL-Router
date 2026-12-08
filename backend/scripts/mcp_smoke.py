@@ -1,4 +1,8 @@
-"""Smoke-test client for verifying MCP servers over streamable HTTP."""
+"""End-to-end smoke-test client for MCP servers over streamable HTTP.
+
+Run this against a live MCP server (e.g. `python -m backend.scripts.mcp_smoke`)
+to verify tool discovery, valid queries, guardrail blocks, and error formatting.
+"""
 
 from __future__ import annotations
 
@@ -13,7 +17,7 @@ from fastmcp import Client
 
 
 def _extract_payload(result: Any) -> Any:
-    """Extract JSON payload from a FastMCP CallToolResult."""
+    """Normalize FastMCP `CallToolResult` payloads into a plain Python dict/value."""
     if getattr(result, "structured_content", None) is not None:
         return result.structured_content
     if getattr(result, "data", None) is not None:
@@ -30,7 +34,7 @@ def _extract_payload(result: Any) -> Any:
 
 
 async def smoke_sql(sql_url: str) -> None:
-    """Verify sql-mcp tool discovery, schema inspection, query execution, and guardrails."""
+    """Exercise `sql-mcp`: list tools, read schema, run valid/blocked/invalid SQL."""
     print(f"Connecting to sql-mcp at {sql_url} ...")
     async with Client(sql_url) as client:
         tools = await client.list_tools()
@@ -43,16 +47,20 @@ async def smoke_sql(sql_url: str) -> None:
         print("schema tables:", [t["name"] for t in schema.get("tables", [])])
 
         ok_res = _extract_payload(
-            await client.call_tool("run_read_only_query", {"sql": "SELECT count(*) AS cnt FROM refunds"})
+            await client.call_tool(
+                "run_read_only_query", {"sql": "SELECT count(*) AS cnt FROM refunds"}
+            )
         )
         print("valid query result:", ok_res)
 
+        # Destructive SQL should be blocked at the AST validation layer.
         drop_res = _extract_payload(
             await client.call_tool("run_read_only_query", {"sql": "DROP TABLE orders"})
         )
         print("DROP TABLE result:", drop_res)
         assert drop_res["ok"] is False and drop_res["error_type"] == "validation"
 
+        # Syntactically valid SELECT referencing a bad column should return an execution error.
         bad_res = _extract_payload(
             await client.call_tool(
                 "run_read_only_query", {"sql": "SELECT nonexistent_column FROM orders"}
@@ -63,7 +71,7 @@ async def smoke_sql(sql_url: str) -> None:
 
 
 async def smoke_rag(rag_url: str) -> None:
-    """Verify rag-mcp tool discovery and hybrid search."""
+    """Exercise `rag-mcp` once Phase 5 is implemented."""
     print(f"Connecting to rag-mcp at {rag_url} ...")
     async with Client(rag_url) as client:
         tools = await client.list_tools()
@@ -72,7 +80,9 @@ async def smoke_rag(rag_url: str) -> None:
         docs = _extract_payload(await client.call_tool("list_indexed_documents", {}))
         print("indexed documents:", docs)
         hits = _extract_payload(
-            await client.call_tool("search_documents", {"query": "refund over $200 approval", "top_k": 3})
+            await client.call_tool(
+                "search_documents", {"query": "refund over $200 approval", "top_k": 3}
+            )
         )
         print("search results:", hits)
 

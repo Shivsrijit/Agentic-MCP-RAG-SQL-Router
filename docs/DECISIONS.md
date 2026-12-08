@@ -15,4 +15,8 @@ This document records deviations from `AGENT_BUILD_SPEC.md`, API adaptations for
 - **sqlglot AST node names (`sqlglot==30.38.0`)**: `TRUNCATE` parses as `exp.TruncateTable` (rather than `Truncate`), `SELECT ... INTO` attaches an `exp.Into` node, `FOR UPDATE`/`FOR SHARE` attaches `exp.Lock` nodes, and unknown/PG-specific functions (`pg_sleep`, `set_config`, `current_setting`) parse as `exp.Anonymous`. Token inspection via `Postgres().tokenize` is combined with AST walking so `;` inside string literals is allowed while stacked statements or trailing `--` comments after `;` are rejected.
 - **FastMCP 4.2.7 streamable HTTP**: `mcp.run(transport="streamable-http", host=..., port=8002, path="/mcp")` exposes the MCP endpoint on `/mcp`. Tool methods return plain JSON-serializable `dict` objects and never raise raw exceptions to MCP clients.
 
+## Repository Reorganization (Post-Checkpoint 1)
+- **3-folder root layout**: Reorganized the root directory to contain only `backend/`, `frontend/`, and `docs/` (plus standard root config files `.env.example`, `.gitignore`, `docker-compose.yml`, `pyproject.toml`, and a minimal root `README.md` linking into `docs/`). Moved `db/`, `mcp_servers/`, `scripts/`, and `tests/` inside `backend/`, and consolidated all markdown documentation (`AGENT_BUILD_SPEC.md`, `app_disc.md`, `DECISIONS.md`, `PROGRESS_GUIDE.md`) under `docs/`.
+
+
 
