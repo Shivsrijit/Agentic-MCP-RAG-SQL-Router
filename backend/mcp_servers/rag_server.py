@@ -45,7 +45,7 @@ def set_rag_deps(
     sparse_embedder: SparseEmbedder,
     collection_name: str,
 ) -> None:
-    """Inject custom/in-memory RAG dependencies for unit tests."""
+    # Injecting custom/in-memory RAG dependencies for unit tests.
     global _deps
     _deps = _RagDeps(
         qdrant=qdrant,
@@ -56,7 +56,7 @@ def set_rag_deps(
 
 
 def clear_rag_deps() -> None:
-    """Reset injected RAG dependencies."""
+    # Resetting injected RAG dependencies.
     global _deps
     _deps = None
 
@@ -77,7 +77,7 @@ async def run_search_documents(
     query: str,
     top_k: int = 5,
 ) -> dict[str, Any]:
-    """Run hybrid search (dense + BM25 sparse + RRF) and format tool output."""
+    # Running hybrid search (dense + BM25 sparse + RRF) and format tool output.
     cleaned_query = query.strip()
     if not cleaned_query:
         return {"results": [], "ok": False, "error_type": "validation", "message": "Query must not be empty."}
@@ -102,7 +102,7 @@ async def run_search_documents(
 
 
 async def run_list_indexed_documents(deps: _RagDeps) -> dict[str, Any]:
-    """Aggregate distinct documents, page counts, and chunk counts from Qdrant payloads."""
+    # Handling aggregate distinct documents, page counts, and chunk counts from Qdrant payloads.
     try:
         exists = await deps.qdrant.collection_exists(deps.collection_name)
         if not exists:
@@ -149,7 +149,7 @@ async def run_list_indexed_documents(deps: _RagDeps) -> dict[str, Any]:
 
 @asynccontextmanager
 async def _lifespan(_server: FastMCP) -> AsyncIterator[None]:
-    """Connect to Qdrant and load embedders on server boot; close cleanly on shutdown."""
+    # Connecting to Qdrant and load embedders on server boot; close cleanly on shutdown.
     global _deps
     # If tests already injected an in-memory Qdrant client, keep it
     if _deps is not None:
@@ -191,7 +191,7 @@ async def search_documents(
     query: Annotated[str, Field(min_length=1, description="Focused search query or policy keywords.")],
     top_k: Annotated[int, Field(default=5, ge=1, le=10, description="Number of chunks to return (1-10).")] = 5,
 ) -> dict[str, Any]:
-    """Search indexed company policy PDFs using dense + BM25 hybrid retrieval with RRF fusion."""
+    # Searching indexed company policy PDFs using dense + BM25 hybrid retrieval with RRF fusion.
     try:
         deps = _get_deps()
     except RuntimeError as exc:
@@ -201,7 +201,7 @@ async def search_documents(
 
 @mcp.tool()
 async def list_indexed_documents() -> dict[str, Any]:
-    """List all indexed PDF documents along with their page and chunk counts."""
+    # Listing all indexed PDF documents along with their page and chunk counts.
     try:
         deps = _get_deps()
     except RuntimeError as exc:
@@ -210,7 +210,7 @@ async def list_indexed_documents() -> dict[str, Any]:
 
 
 def main() -> None:
-    """Start the RAG MCP server over Streamable HTTP."""
+    # Starting the RAG MCP server over Streamable HTTP.
     load_dotenv()
     setup_logging(os.getenv("LOG_LEVEL", "INFO"))
     host = os.getenv("RAG_MCP_HOST", "0.0.0.0")

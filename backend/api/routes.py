@@ -23,6 +23,7 @@ from backend.api.auth import AuthDep
 from backend.api.schemas import ChatRequest, DocStatusResponse, HealthResponse, UploadResponse
 from backend.api.sse import stream_chat_sse
 from backend.core.logging import get_logger
+from backend.core.tracing import build_trace_bundle
 from backend.ingestion.indexer import index_document_bytes
 
 logger = get_logger("api.routes")
@@ -62,7 +63,7 @@ async def _run_indexing_job(
 
 @router.get("/health", response_model=HealthResponse)
 async def health_check(request: Request, response: Response) -> HealthResponse:
-    """Check Postgres, Redis, and Qdrant connectivity without requiring auth."""
+    # Checking Postgres, Redis, and Qdrant connectivity without requiring auth.
     deps = request.app.state.deps
     checks = await deps.health_checker()
     all_ok = all(val == "ok" for val in checks.values())
@@ -78,7 +79,7 @@ async def chat_stream(
     request: Request,
     _api_key: AuthDep,
 ) -> EventSourceResponse:
-    """Stream agent trace, plan, citation, and answer tokens over SSE."""
+    # Streaming agent trace, plan, citation, and answer tokens over SSE.
     deps = request.app.state.deps
     session_id = payload.session_id or uuid.uuid4().hex
 
@@ -92,6 +93,18 @@ async def chat_stream(
         except Exception:
             is_first_turn = True
 
+    tags = [
+        f"planner:{'on' if deps.settings.enable_planner else 'off'}",
+        f"env:{'fake' if deps.settings.fake_models else 'live'}",
+    ]
+    trace_bundle, lf_metadata = build_trace_bundle(
+        deps.settings,
+        session_id=session_id,
+        tags=tags,
+    )
+    if hasattr(deps.mcp, "trace_ctx"):
+        deps.mcp.trace_ctx = trace_bundle
+
     event_gen = stream_chat_sse(
         graph=deps.graph,
         query=payload.query,
@@ -99,6 +112,9 @@ async def chat_stream(
         is_first_turn=is_first_turn,
         cache=deps.cache,
         cache_ttl_s=deps.settings.cache_ttl_s,
+        callbacks=trace_bundle.callbacks,
+        langfuse_metadata=lf_metadata,
+        trace_id=trace_bundle.trace_id,
     )
     return EventSourceResponse(event_gen, ping=15)
 
@@ -114,7 +130,7 @@ async def upload_document(
     _api_key: AuthDep,
     file: Annotated[UploadFile, File(...)],
 ) -> JSONResponse:
-    """Accept a PDF upload, store it, and queue background Qdrant indexing."""
+    # Accepting a PDF upload, store it, and queue background Qdrant indexing.
     deps = request.app.state.deps
     filename = Path(file.filename or "document.pdf").name
     content_type = (file.content_type or "").lower()
@@ -166,7 +182,7 @@ async def document_status(
     request: Request,
     _api_key: AuthDep,
 ) -> DocStatusResponse:
-    """Return indexing progress for an uploaded document."""
+    # Returning indexing progress for an uploaded document.
     deps = request.app.state.deps
     record = await deps.cache.get_doc_status(document_id)
     if record is None:

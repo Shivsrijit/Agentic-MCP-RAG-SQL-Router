@@ -13,7 +13,7 @@ _today_override: ContextVar[str | None] = ContextVar("today_override", default=N
 
 
 def today_iso() -> str:
-    """Return today's date as YYYY-MM-DD (or the pinned test date)."""
+    # Returning today's date as YYYY-MM-DD (or the pinned test date).
     override = _today_override.get()
     if override is not None:
         return override
@@ -21,13 +21,13 @@ def today_iso() -> str:
 
 
 def set_today_override(iso_date: str | None) -> None:
-    """Pin today_iso() to a specific date string, or pass None to clear."""
+    # Pinning today_iso() to a specific date string, or pass None to clear.
     _today_override.set(iso_date)
 
 
 @contextmanager
 def override_today(iso_date: str) -> Iterator[None]:
-    """Temporarily freeze today_iso() inside a `with` block for tests."""
+    # Handling temporarily freeze today_iso() inside a `with` block for tests.
     token = _today_override.set(iso_date)
     try:
         yield

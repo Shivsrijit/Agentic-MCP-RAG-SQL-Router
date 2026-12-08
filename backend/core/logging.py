@@ -19,7 +19,7 @@ _SECRET_PATTERNS = [
 
 
 def redact_secrets(text: str) -> str:
-    """Mask any recognized API keys or credentials in a log string."""
+    # Masking any recognized API keys or credentials in a log string.
     result = text
     for pattern in _SECRET_PATTERNS:
         result = pattern.sub("[REDACTED]", result)
@@ -27,7 +27,7 @@ def redact_secrets(text: str) -> str:
 
 
 class JsonFormatter(logging.Formatter):
-    """Format log records as single-line JSON."""
+    # Formatting log records as single-line JSON.
 
     # Skip built-in LogRecord internals when copying caller `extra={...}` fields
     _RESERVED_ATTRS = frozenset(
@@ -59,7 +59,7 @@ class JsonFormatter(logging.Formatter):
     )
 
     def format(self, record: logging.LogRecord) -> str:
-        """Convert a LogRecord into a redacted JSON line."""
+        # Converting a LogRecord into a redacted JSON line.
         payload: dict[str, Any] = {
             "ts": datetime.fromtimestamp(record.created, tz=UTC).isoformat(),
             "level": record.levelname,
@@ -77,7 +77,7 @@ class JsonFormatter(logging.Formatter):
 
 
 def setup_logging(level: str = "INFO") -> None:
-    """Configure root logging to emit structured JSON lines."""
+    # Configuring root logging to emit structured JSON lines.
     root = logging.getLogger()
     root.setLevel(getattr(logging, level.upper(), logging.INFO))
     handler = logging.StreamHandler()
@@ -87,5 +87,5 @@ def setup_logging(level: str = "INFO") -> None:
 
 
 def get_logger(name: str) -> logging.Logger:
-    """Return a named logger."""
+    # Returning a named logger.
     return logging.getLogger(name)

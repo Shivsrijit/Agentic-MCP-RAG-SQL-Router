@@ -18,7 +18,7 @@ T = TypeVar("T", bound=BaseModel)
 
 
 class LLMClient(Protocol):
-    """Protocol for async LLM calls (structured JSON, plain text, token stream)."""
+    # Handling protocol for async LLM calls (structured JSON, plain text, token stream).
 
     async def structured(
         self, prompt: str, schema: type[T], *, system: str | None = None
@@ -32,7 +32,7 @@ class LLMClient(Protocol):
 
 
 class Embedder(Protocol):
-    """Protocol for embedding document chunks and search queries."""
+    # Handling protocol for embedding document chunks and search queries.
 
     async def embed_documents(self, texts: list[str]) -> list[list[float]]: ...
 
@@ -78,7 +78,7 @@ def _default_model_instance(schema: type[T]) -> T:
 
 
 class FakeLLM:
-    """Scriptable fake LLM for tests — pop queued items or return valid defaults."""
+    # Handling scriptable fake LLM for tests — pop queued items or return valid defaults.
 
     def __init__(
         self,
@@ -96,21 +96,21 @@ class FakeLLM:
         self.calls: list[dict[str, Any]] = []
 
     def queue_structured(self, item: BaseModel | Exception) -> None:
-        """Queue a structured response or exception for the next call."""
+        # Queuing a structured response or exception for the next call.
         self.structured_queue.append(item)
 
     def queue_text(self, item: str | Exception) -> None:
-        """Queue a plain-text response or exception for the next call."""
+        # Queuing a plain-text response or exception for the next call.
         self.text_queue.append(item)
 
     def queue_stream(self, item: list[str] | Exception) -> None:
-        """Queue token chunks or an exception for the next stream call."""
+        # Queuing token chunks or an exception for the next stream call.
         self.stream_queue.append(item)
 
     async def structured(
         self, prompt: str, schema: type[T], *, system: str | None = None
     ) -> T:
-        """Return the next queued structured output or a schema-valid placeholder."""
+        # Returning the next queued structured output or a schema-valid placeholder.
         self.calls.append(
             {"method": "structured", "prompt": prompt, "schema": schema.__name__, "system": system}
         )
@@ -124,7 +124,7 @@ class FakeLLM:
         return _default_model_instance(schema)
 
     async def text(self, prompt: str, *, system: str | None = None) -> str:
-        """Return the next queued text response or a placeholder string."""
+        # Returning the next queued text response or a placeholder string.
         self.calls.append({"method": "text", "prompt": prompt, "system": system})
         if self.text_queue:
             item = self.text_queue.popleft()
@@ -136,7 +136,7 @@ class FakeLLM:
     async def stream_text(
         self, prompt: str, *, system: str | None = None
     ) -> AsyncIterator[str]:
-        """Yield streamed chunks from the queue, or split queued text by word."""
+        # Yielding streamed chunks from the queue, or split queued text by word.
         self.calls.append({"method": "stream_text", "prompt": prompt, "system": system})
         if self.stream_queue:
             item = self.stream_queue.popleft()
@@ -161,7 +161,7 @@ class FakeLLM:
 
 
 class FakeEmbedder:
-    """Deterministic hash-based embedder (unit-length vectors of size `dim`)."""
+    # Handling deterministic hash-based embedder (unit-length vectors of size `dim`).
 
     def __init__(self, dim: int = 768) -> None:
         self.dim = dim
@@ -182,11 +182,11 @@ class FakeEmbedder:
         return [v / norm for v in values]
 
     async def embed_documents(self, texts: list[str]) -> list[list[float]]:
-        """Embed document texts deterministically."""
+        # Embedding document texts deterministically.
         return [self._hash_vector(f"doc:{t}") for t in texts]
 
     async def embed_query(self, text: str) -> list[float]:
-        """Embed a search query deterministically."""
+        # Embedding a search query deterministically.
         return self._hash_vector(f"query:{text}")
 
 
@@ -221,7 +221,7 @@ async def _with_retry(
 
 
 class GeminiLLM:
-    """Live Google Gemini LLM client using the official `google-genai` SDK."""
+    # Handling live Google Gemini LLM client using the official `google-genai` SDK.
 
     def __init__(self, api_key: str, model: str) -> None:
         from google import genai
@@ -232,7 +232,7 @@ class GeminiLLM:
     async def structured(
         self, prompt: str, schema: type[T], *, system: str | None = None
     ) -> T:
-        """Generate structured JSON matching a Pydantic schema."""
+        # Generating structured JSON matching a Pydantic schema.
         from google.genai import types
 
         config = types.GenerateContentConfig(
@@ -258,7 +258,7 @@ class GeminiLLM:
         return schema.model_validate_json(response.text or "{}")
 
     async def text(self, prompt: str, *, system: str | None = None) -> str:
-        """Generate a plain-text reply."""
+        # Generating a plain-text reply.
         from google.genai import types
 
         config = types.GenerateContentConfig(
@@ -279,7 +279,7 @@ class GeminiLLM:
     async def stream_text(
         self, prompt: str, *, system: str | None = None
     ) -> AsyncIterator[str]:
-        """Stream text tokens as Gemini produces them."""
+        # Streaming text tokens as Gemini produces them.
         from google.genai import types
 
         config = types.GenerateContentConfig(
@@ -303,7 +303,7 @@ class GeminiLLM:
 
 
 class GeminiEmbedder:
-    """Live Google Gemini embedder with document/query task types."""
+    # Handling live Google Gemini embedder with document/query task types.
 
     def __init__(self, api_key: str, model: str, dim: int) -> None:
         from google import genai
@@ -332,19 +332,19 @@ class GeminiEmbedder:
         return [list(emb.values) for emb in embeddings]
 
     async def embed_documents(self, texts: list[str]) -> list[list[float]]:
-        """Embed document chunks using RETRIEVAL_DOCUMENT."""
+        # Embedding document chunks using RETRIEVAL_DOCUMENT.
         if not texts:
             return []
         return await self._embed(texts, "RETRIEVAL_DOCUMENT")
 
     async def embed_query(self, text: str) -> list[float]:
-        """Embed a search query using RETRIEVAL_QUERY."""
+        # Embedding a search query using RETRIEVAL_QUERY.
         vectors = await self._embed([text], "RETRIEVAL_QUERY")
         return vectors[0]
 
 
 def get_llm_client(cfg: Any | None = None) -> LLMClient:
-    """Return FakeLLM when FAKE_MODELS=1, otherwise GeminiLLM."""
+    # Returning FakeLLM when FAKE_MODELS=1, otherwise GeminiLLM.
     from backend.core.config import settings as default_settings
 
     active = cfg or default_settings
@@ -354,7 +354,7 @@ def get_llm_client(cfg: Any | None = None) -> LLMClient:
 
 
 def get_embedder(cfg: Any | None = None) -> Embedder:
-    """Return FakeEmbedder when FAKE_MODELS=1, otherwise GeminiEmbedder."""
+    # Returning FakeEmbedder when FAKE_MODELS=1, otherwise GeminiEmbedder.
     from backend.core.config import settings as default_settings
 
     active = cfg or default_settings

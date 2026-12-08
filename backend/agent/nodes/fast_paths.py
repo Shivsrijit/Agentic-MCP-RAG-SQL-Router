@@ -14,7 +14,7 @@ from backend.core.llm import LLMClient
 
 
 def build_citations_from_chunks(chunks: list[Chunk]) -> list[Citation]:
-    """Build deduplicated Citation cards from retrieved document chunks."""
+    # Building deduplicated Citation cards from retrieved document chunks.
     seen: set[tuple[str, int]] = set()
     citations: list[Citation] = []
     for chunk in chunks:
@@ -42,7 +42,7 @@ async def execute_rag_search(
     prior_results: str = "(none)",
     top_k: int = 5,
 ) -> tuple[list[Chunk], list[Citation], list[str]]:
-    """Turn a goal into a focused search query and call `rag-mcp`."""
+    # Turning a goal into a focused search query and call `rag-mcp`.
     query_prompt = SEARCH_QUERY_PROMPT.format(
         today=today_iso(),
         prior_results=prior_results or "(none)",
@@ -81,7 +81,7 @@ async def rag_node(
     llm: LLMClient,
     mcp: MCPClientProtocol,
 ) -> dict[str, Any]:
-    """Fast-path node that searches policy PDFs via `rag-mcp`."""
+    # Handling fast-path node that searches policy PDFs via `rag-mcp`.
     chunks, citations, limitations = await execute_rag_search(
         state.get("query", ""),
         llm=llm,
@@ -106,7 +106,7 @@ async def sql_node(
     mcp: MCPClientProtocol,
     history_limit: int = 6,
 ) -> dict[str, Any]:
-    """Fast-path node that generates and runs one read-only SQL query via `sql-mcp`."""
+    # Handling fast-path node that generates and runs one read-only SQL query via `sql-mcp`.
     sql_result, limitations = await generate_and_run_sql(
         state.get("query", ""),
         llm=llm,
@@ -132,7 +132,7 @@ async def complex_fallback_node(
     mcp: MCPClientProtocol,
     history_limit: int = 6,
 ) -> dict[str, Any]:
-    """Sequential rag + sql path used when `ENABLE_PLANNER=false`."""
+    # Handling sequential rag + sql path used when `ENABLE_PLANNER=false`.
     rag_update = await rag_node(state, llm=llm, mcp=mcp)
     merged: AgentState = {**state, **rag_update}  # type: ignore[assignment]
     sql_update = await sql_node(merged, llm=llm, mcp=mcp, history_limit=history_limit)

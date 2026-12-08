@@ -26,7 +26,7 @@ from backend.ingestion.storage import StorageBackend, get_storage_backend
 
 @dataclass
 class AppDeps:
-    """Container holding live or test-injected dependencies on `app.state.deps`."""
+    # Handling container holding live or test-injected dependencies on `app.state.deps`.
 
     settings: Settings
     llm: LLMClient
@@ -81,7 +81,7 @@ def create_app(
     cfg: Settings | None = None,
     deps_override: AppDeps | None = None,
 ) -> FastAPI:
-    """Build and configure the FastAPI application."""
+    # Building and configure the FastAPI application.
     active_cfg = cfg or default_settings
 
     @asynccontextmanager
@@ -113,6 +113,10 @@ def create_app(
             llm,
             mcp,
             enable_planner=active_cfg.enable_planner,
+            max_plan_steps=active_cfg.max_plan_steps,
+            max_replans=active_cfg.max_replans,
+            step_timeout_s=active_cfg.step_timeout_s,
+            reflect_with_llm=active_cfg.reflect_with_llm,
             history_limit=active_cfg.history_messages,
         )
 

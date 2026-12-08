@@ -12,18 +12,18 @@ from typing import Any, Protocol
 
 
 def normalize_query(query: str) -> str:
-    """Lowercase, collapse whitespace, and strip trailing punctuation for cache keys."""
+    # Handling lowercase, collapse whitespace, and strip trailing punctuation for cache keys.
     collapsed = " ".join(query.strip().lower().split())
     return re.sub(r"[?.!,;:]+$", "", collapsed).strip()
 
 
 def hash_api_key(api_key: str) -> str:
-    """Hash API keys before using them in Redis rate-limit keys."""
+    # Handling hash API keys before using them in Redis rate-limit keys.
     return hashlib.sha256(api_key.encode()).hexdigest()[:16]
 
 
 class CacheStore(Protocol):
-    """Async interface implemented by both RedisStore and InMemoryRedisStore."""
+    # Handling async interface implemented by both RedisStore and InMemoryRedisStore.
 
     async def ping(self) -> bool: ...
 
@@ -49,7 +49,7 @@ class CacheStore(Protocol):
 
 
 class RedisStore:
-    """Production Redis store backed by `redis.asyncio.Redis`."""
+    # Handling production Redis store backed by `redis.asyncio.Redis`.
 
     _VERSION_KEY = "cache_version"
 
@@ -59,20 +59,20 @@ class RedisStore:
         self._client: Redis = Redis.from_url(redis_url, decode_responses=True)
 
     async def close(self) -> None:
-        """Close underlying Redis connection pool."""
+        # Closing underlying Redis connection pool.
         await self._client.aclose()
 
     async def ping(self) -> bool:
-        """Return True if Redis responds to PING."""
+        # Returning True if Redis responds to PING.
         return bool(await self._client.ping())
 
     async def get_cache_version(self) -> int:
-        """Return current global cache version (defaults to 1)."""
+        # Returning current global cache version (defaults to 1).
         raw = await self._client.get(self._VERSION_KEY)
         return int(raw) if raw is not None else 1
 
     async def bump_cache_version(self) -> int:
-        """Increment `cache_version` to invalidate all cached answers in O(1)."""
+        # Incrementing `cache_version` to invalidate all cached answers in O(1).
         # Initialize to 1 first if missing so the first bump moves 1 -> 2
         if await self._client.get(self._VERSION_KEY) is None:
             await self._client.setnx(self._VERSION_KEY, 1)
@@ -84,7 +84,7 @@ class RedisStore:
         return f"cache:v{version}:{digest}"
 
     async def get_cached_response(self, query: str) -> dict[str, Any] | None:
-        """Look up a cached first-turn response for `query`."""
+        # Looking up a cached first-turn response for `query`.
         key = await self._cache_key(query)
         raw = await self._client.get(key)
         if not raw:
@@ -94,7 +94,7 @@ class RedisStore:
     async def set_cached_response(
         self, query: str, payload: dict[str, Any], ttl_s: int
     ) -> None:
-        """Store a response in Redis for `ttl_s` seconds."""
+        # Storing a response in Redis for `ttl_s` seconds.
         if ttl_s <= 0:
             return
         key = await self._cache_key(query)
@@ -103,7 +103,7 @@ class RedisStore:
     async def check_rate_limit(
         self, api_key: str, limit_per_min: int
     ) -> tuple[bool, int]:
-        """Fixed 60-second window rate limiter keyed by hashed API key."""
+        # Handling fixed 60-second window rate limiter keyed by hashed API key.
         now = int(time.time())
         bucket = now // 60
         retry_after = max(1, 60 - (now % 60))
@@ -116,7 +116,7 @@ class RedisStore:
     async def set_doc_status(
         self, doc_id: str, status: str, error: str | None = None
     ) -> None:
-        """Update document indexing status hash `doc_status:{id}`."""
+        # Updating document indexing status hash `doc_status:{id}`.
         key = f"doc_status:{doc_id}"
         await self._client.hset(
             key,
@@ -128,7 +128,7 @@ class RedisStore:
         )
 
     async def get_doc_status(self, doc_id: str) -> dict[str, Any] | None:
-        """Fetch document indexing status or None if unknown."""
+        # Fetching document indexing status or None if unknown.
         raw = await self._client.hgetall(f"doc_status:{doc_id}")
         if not raw:
             return None
@@ -141,7 +141,7 @@ class RedisStore:
 
 
 class InMemoryRedisStore:
-    """In-memory stand-in for RedisStore used by offline unit tests."""
+    # Handling in-memory stand-in for RedisStore used by offline unit tests.
 
     def __init__(self, *, healthy: bool = True) -> None:
         self.healthy = healthy
@@ -151,17 +151,17 @@ class InMemoryRedisStore:
         self._doc_statuses: dict[str, dict[str, Any]] = {}
 
     async def ping(self) -> bool:
-        """Simulate Redis PING."""
+        # Simulating Redis PING.
         if not self.healthy:
             raise ConnectionError("Redis unavailable")
         return True
 
     async def get_cache_version(self) -> int:
-        """Return current cache version."""
+        # Returning current cache version.
         return self.cache_version
 
     async def bump_cache_version(self) -> int:
-        """Increment cache version."""
+        # Incrementing cache version.
         self.cache_version += 1
         return self.cache_version
 
@@ -170,7 +170,7 @@ class InMemoryRedisStore:
         return f"cache:v{self.cache_version}:{digest}"
 
     async def get_cached_response(self, query: str) -> dict[str, Any] | None:
-        """Fetch non-expired cached item."""
+        # Fetching non-expired cached item.
         key = self._cache_key(query)
         entry = self._cache.get(key)
         if not entry:
@@ -184,7 +184,7 @@ class InMemoryRedisStore:
     async def set_cached_response(
         self, query: str, payload: dict[str, Any], ttl_s: int
     ) -> None:
-        """Store cached response with TTL."""
+        # Storing cached response with TTL.
         if ttl_s <= 0:
             return
         key = self._cache_key(query)
@@ -193,7 +193,7 @@ class InMemoryRedisStore:
     async def check_rate_limit(
         self, api_key: str, limit_per_min: int
     ) -> tuple[bool, int]:
-        """Track request count in the current 60s bucket."""
+        # Handling track request count in the current 60s bucket.
         now = int(time.time())
         bucket = now // 60
         retry_after = max(1, 60 - (now % 60))
@@ -204,7 +204,7 @@ class InMemoryRedisStore:
     async def set_doc_status(
         self, doc_id: str, status: str, error: str | None = None
     ) -> None:
-        """Store status in memory."""
+        # Storing status in memory.
         self._doc_statuses[doc_id] = {
             "document_id": doc_id,
             "status": status,
@@ -212,5 +212,5 @@ class InMemoryRedisStore:
         }
 
     async def get_doc_status(self, doc_id: str) -> dict[str, Any] | None:
-        """Read status from memory."""
+        # Reading status from memory.
         return self._doc_statuses.get(doc_id)

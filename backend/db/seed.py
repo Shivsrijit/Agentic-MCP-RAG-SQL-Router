@@ -78,7 +78,7 @@ TICKET_SUBJECTS = [
 
 @dataclass(frozen=True)
 class SeedDataset:
-    """All generated rows grouped by table name."""
+    # Handling all generated rows grouped by table name.
 
     customers: list[dict[str, Any]]
     products: list[dict[str, Any]]
@@ -88,7 +88,7 @@ class SeedDataset:
 
 
 def _month_bounds(ref_date: date) -> tuple[date, date, date, date]:
-    """Return `(last_month_start, last_month_end, this_month_start, ref_date)`."""
+    # Returning `(last_month_start, last_month_end, this_month_start, ref_date)`.
     this_month_start = ref_date.replace(day=1)
     last_month_end = this_month_start - timedelta(days=1)
     last_month_start = last_month_end.replace(day=1)
@@ -96,7 +96,7 @@ def _month_bounds(ref_date: date) -> tuple[date, date, date, date]:
 
 
 def _pick_date_in_range(rng: random.Random, start: date, end: date) -> date:
-    """Pick a deterministic random date between `start` and `end` inclusive."""
+    # Picking a deterministic random date between `start` and `end` inclusive.
     span = max((end - start).days, 0)
     return start + timedelta(days=rng.randint(0, span))
 
@@ -110,7 +110,7 @@ def is_policy_violation(
     item_opened: bool,
     manager_approved: bool,
 ) -> bool:
-    """Check whether a refund breaks our standard return & refund policy rules."""
+    # Checking whether a refund breaks our standard return & refund policy rules.
     if category == "Electronics":
         # Electronics must remain unopened to qualify for return.
         if item_opened:
@@ -126,7 +126,7 @@ def is_policy_violation(
 
 
 def generate_seed_data(ref_date: date | None = None, seed: int = 42) -> SeedDataset:
-    """Build deterministic demo data anchored to `ref_date` (defaults to today)."""
+    # Building deterministic demo data anchored to `ref_date` (defaults to today).
     rng = random.Random(seed)
     today = ref_date or date.today()
     last_m_start, last_m_end, this_m_start, this_m_end = _month_bounds(today)
@@ -190,7 +190,7 @@ def generate_seed_data(ref_date: date | None = None, seed: int = 42) -> SeedData
         reason: str,
         quantity: int = 1,
     ) -> None:
-        """Helper that creates a matching `orders` row and `refunds` row with consistent dates."""
+        # Handling helper that creates a matching `orders` row and `refunds` row with consistent dates.
         product = products[product_id - 1]
         total = product["price"] * quantity
         delivered_date = refund_date - timedelta(days=days_after_delivery)
@@ -355,7 +355,7 @@ def generate_seed_data(ref_date: date | None = None, seed: int = 42) -> SeedData
 
 
 def seed_database(database_url: str, ref_date: date | None = None) -> SeedDataset:
-    """Truncate all tables and insert a fresh seed dataset idempotently."""
+    # Truncating all tables and insert a fresh seed dataset idempotently.
     dataset = generate_seed_data(ref_date=ref_date)
     with psycopg.connect(database_url) as conn:
         with conn.cursor() as cur:
@@ -400,7 +400,7 @@ def seed_database(database_url: str, ref_date: date | None = None) -> SeedDatase
 
 
 def main() -> None:
-    """CLI entrypoint for seeding PostgreSQL using `DATABASE_URL_ADMIN`."""
+    # Handling cLI entrypoint for seeding PostgreSQL using `DATABASE_URL_ADMIN`.
     load_dotenv()
     db_url = os.getenv(
         "DATABASE_URL_ADMIN",

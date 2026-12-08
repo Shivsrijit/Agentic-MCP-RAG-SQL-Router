@@ -1,0 +1,12 @@
+# Reverse proxy for production deployment: automatic HTTPS via Let's Encrypt
+# and unbuffered SSE streaming (`flush_interval -1`).
+
+{$API_DOMAIN} {
+	handle /api/* {
+		reverse_proxy backend:8000 {
+			flush_interval -1
+		}
+	}
+
+	respond "Not Found" 404
+}

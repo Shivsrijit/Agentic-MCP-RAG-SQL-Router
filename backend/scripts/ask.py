@@ -33,6 +33,10 @@ async def ask_question(
         llm,
         mcp,
         enable_planner=settings.enable_planner,
+        max_plan_steps=settings.max_plan_steps,
+        max_replans=settings.max_replans,
+        step_timeout_s=settings.step_timeout_s,
+        reflect_with_llm=settings.reflect_with_llm,
         history_limit=settings.history_messages,
     )
     sid = session_id or uuid.uuid4().hex

@@ -34,7 +34,7 @@ _TOKEN_RE = re.compile(r"[a-z0-9]+(?:-[a-z0-9]+)*", re.IGNORECASE)
 
 @dataclass(frozen=True)
 class PageText:
-    """Extracted text for a single 1-based PDF page."""
+    # Handling extracted text for a single 1-based PDF page.
 
     doc_id: str
     doc_name: str
@@ -45,7 +45,7 @@ class PageText:
 
 @dataclass(frozen=True)
 class DocumentChunk:
-    """One chunk ready to embed and upsert into Qdrant."""
+    # Handling one chunk ready to embed and upsert into Qdrant.
 
     point_id: str
     doc_id: str
@@ -58,14 +58,14 @@ class DocumentChunk:
 
 @dataclass(frozen=True)
 class SparseVectorData:
-    """Minimal sparse vector representation compatible with Qdrant SparseVector."""
+    # Handling minimal sparse vector representation compatible with Qdrant SparseVector.
 
     indices: list[int]
     values: list[float]
 
 
 class SparseEmbedder(Protocol):
-    """Protocol for BM25 / sparse keyword encoders."""
+    # Handling protocol for BM25 / sparse keyword encoders.
 
     async def embed_documents(self, texts: list[str]) -> list[SparseVectorData]: ...
 
@@ -73,7 +73,7 @@ class SparseEmbedder(Protocol):
 
 
 class FastEmbedSparse:
-    """Live BM25 sparse encoder backed by `fastembed` (`Qdrant/bm25`)."""
+    # Handling live BM25 sparse encoder backed by `fastembed` (`Qdrant/bm25`).
 
     def __init__(self, model_name: str = "Qdrant/bm25") -> None:
         from fastembed import SparseTextEmbedding
@@ -81,7 +81,7 @@ class FastEmbedSparse:
         self._model = SparseTextEmbedding(model_name=model_name)
 
     async def embed_documents(self, texts: list[str]) -> list[SparseVectorData]:
-        """Encode document chunks into BM25 sparse vectors."""
+        # Handling encode document chunks into BM25 sparse vectors.
         if not texts:
             return []
 
@@ -94,7 +94,7 @@ class FastEmbedSparse:
         return await asyncio.to_thread(_run)
 
     async def embed_query(self, text: str) -> SparseVectorData:
-        """Encode a search query into a BM25 sparse vector."""
+        # Handling encode a search query into a BM25 sparse vector.
 
         def _run() -> SparseVectorData:
             vec = next(self._model.query_embed(text))
@@ -104,7 +104,7 @@ class FastEmbedSparse:
 
 
 class SimpleBM25Sparse:
-    """Offline token-hashing sparse encoder used when `FAKE_MODELS=1` (zero downloads)."""
+    # Handling offline token-hashing sparse encoder used when `FAKE_MODELS=1` (zero downloads).
 
     def _encode(self, text: str) -> SparseVectorData:
         # Keep hyphenated codes like `pol-ret-14` whole AND index individual sub-tokens
@@ -132,16 +132,16 @@ class SimpleBM25Sparse:
         )
 
     async def embed_documents(self, texts: list[str]) -> list[SparseVectorData]:
-        """Encode document chunks deterministically offline."""
+        # Handling encode document chunks deterministically offline.
         return [self._encode(t) for t in texts]
 
     async def embed_query(self, text: str) -> SparseVectorData:
-        """Encode a query deterministically offline."""
+        # Handling encode a query deterministically offline.
         return self._encode(text)
 
 
 def get_sparse_embedder(cfg: Any | None = None) -> SparseEmbedder:
-    """Return `SimpleBM25Sparse` in fake mode, otherwise `FastEmbedSparse`."""
+    # Returning `SimpleBM25Sparse` in fake mode, otherwise `FastEmbedSparse`.
     from backend.core.config import settings as default_settings
 
     active = cfg or default_settings
@@ -151,12 +151,12 @@ def get_sparse_embedder(cfg: Any | None = None) -> SparseEmbedder:
 
 
 def make_doc_id(doc_name: str) -> str:
-    """Build a stable document ID from the document filename."""
+    # Building a stable document ID from the document filename.
     return hashlib.sha256(doc_name.encode()).hexdigest()[:16]
 
 
 def make_point_id(doc_id: str, page: int, chunk_index: int) -> str:
-    """Generate a deterministic UUIDv5 point ID so re-indexing never duplicates chunks."""
+    # Generating a deterministic UUIDv5 point ID so re-indexing never duplicates chunks.
     return str(uuid.uuid5(POINT_NAMESPACE, f"{doc_id}:{page}:{chunk_index}"))
 
 
@@ -167,7 +167,7 @@ def extract_pdf_pages(
     doc_name: str,
     storage_key: str = "",
 ) -> list[PageText]:
-    """Extract text page-by-page from raw PDF bytes using PyMuPDF (1-based page numbers)."""
+    # Extracting text page-by-page from raw PDF bytes using PyMuPDF (1-based page numbers).
     pages: list[PageText] = []
     with pymupdf.open(stream=pdf_bytes, filetype="pdf") as pdf:
         for page_idx, page in enumerate(pdf, start=1):
@@ -190,7 +190,7 @@ def chunk_pages(
     chunk_size: int = 800,
     chunk_overlap: int = 150,
 ) -> list[DocumentChunk]:
-    """Split extracted pages into overlapping chunks while preserving page metadata."""
+    # Splitting extracted pages into overlapping chunks while preserving page metadata.
     splitter = RecursiveCharacterTextSplitter(
         chunk_size=chunk_size,
         chunk_overlap=chunk_overlap,
@@ -225,7 +225,7 @@ async def ensure_collection(
     collection_name: str,
     embed_dim: int,
 ) -> None:
-    """Create the Qdrant collection with named `dense` and `sparse` (IDF) vectors if absent."""
+    # Creating the Qdrant collection with named `dense` and `sparse` (IDF) vectors if absent.
     exists = await client.collection_exists(collection_name)
     if exists:
         return
@@ -253,7 +253,7 @@ async def index_document_bytes(
     doc_id: str | None = None,
     batch_size: int = 32,
 ) -> int:
-    """Parse, chunk, embed (dense + BM25), and upsert a PDF into Qdrant. Returns chunk count."""
+    # Parsing chunk, embed (dense + BM25), and upsert a PDF into Qdrant. Returns chunk count.
     resolved_doc_id = doc_id or make_doc_id(doc_name)
     pages = extract_pdf_pages(
         pdf_bytes,
@@ -312,7 +312,7 @@ async def hybrid_search(
     sparse_embedder: SparseEmbedder,
     top_k: int = 5,
 ) -> list[dict[str, Any]]:
-    """Run dense + sparse prefetch with RRF fusion and return normalized result dicts."""
+    # Running dense + sparse prefetch with RRF fusion and return normalized result dicts.
     clamped_k = max(1, min(int(top_k), 10))
     dense_vec = await embedder.embed_query(query)
     sparse_vec = await sparse_embedder.embed_query(query)
@@ -362,7 +362,7 @@ async def index_path(
     sparse_embedder: SparseEmbedder,
     embed_dim: int,
 ) -> dict[str, int]:
-    """Store and index a single PDF or all PDFs inside a directory."""
+    # Storing and index a single PDF or all PDFs inside a directory.
     pdf_files = [target_path] if target_path.is_file() else sorted(target_path.glob("*.pdf"))
 
     counts: dict[str, int] = {}
@@ -417,7 +417,7 @@ async def _cli_main(args: argparse.Namespace) -> None:
 
 
 def main() -> None:
-    """CLI entrypoint: `python -m backend.ingestion.indexer <path_to_pdfs>`."""
+    # Handling cLI entrypoint: `python -m backend.ingestion.indexer <path_to_pdfs>`.
     load_dotenv()
     parser = argparse.ArgumentParser(description="Index PDFs into Qdrant hybrid collection.")
     parser.add_argument("path", help="PDF file or directory of PDFs to index.")

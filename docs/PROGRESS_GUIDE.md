@@ -1,12 +1,12 @@
-# Build Progress & Architecture Guide (Phases 0–5)
+# Build Progress & Architecture Guide (Phases 0–13 Complete)
 
-This guide explains **everything built so far**, **how the pieces fit together**, and **every library and framework used** (and why), written so you can understand the whole codebase in about 10 minutes.
+This guide explains **everything built**, **how the pieces fit together**, and **every library and framework used** (and why), written so you can understand the whole codebase in about 10 minutes.
 
 ---
 
 ## 1. Current Status at a Glance
 
-The project is being built phase by phase following [AGENT_BUILD_SPEC.md](./AGENT_BUILD_SPEC.md). We are currently at **Checkpoint 2 (end of Phase 5)**.
+All phases (**Phases 0–13**) in [AGENT_BUILD_SPEC.md](./AGENT_BUILD_SPEC.md) are implemented.
 
 | Phase | Scope | Status |
 |---|---|---|
@@ -16,11 +16,14 @@ The project is being built phase by phase following [AGENT_BUILD_SPEC.md](./AGEN
 | **Phase 3** | Read-only SQL MCP server (`sql_server.py`) over Streamable HTTP + smoke script | **Done** |
 | **Phase 4** | PDF storage (`LocalStorage`/`S3Storage`), `RecursiveCharacterTextSplitter`, Qdrant hybrid (dense + BM25) indexer, sample policy PDFs | **Done** |
 | **Phase 5** | Hybrid RAG MCP server (`rag_server.py`) over Streamable HTTP (`search_documents` + `list_indexed_documents`) | **Done** |
-| **Phase 6–8** | LangGraph agent (Router, Fast Paths, Planner/Executor/Reflector/Synthesizer), FastAPI + SSE + Redis | Upcoming |
-| **Phase 9–13** | Next.js frontend (`frontend/`), Langfuse observability, RAGAS/SQL evals, Caddy/CI/CD | Upcoming |
-
-> **Why isn't LangGraph / FastAPI / Next.js code in the repo yet?**  
-> Phases 4–5 completed the document ingestion and RAG MCP layer (including `langchain-text-splitters`). Next up are Phases 6–8 (LangGraph router, plan-and-execute loop, FastAPI SSE) and Phase 9 (Next.js UI).
+| **Phase 6** | LangGraph fast paths (`router_node`, `rag_node`, `sql_node` with retry-once, `synthesizer_node`, `MemorySaver`, `ask.py`) | **Done** |
+| **Phase 7** | FastAPI endpoints (`/api/health`, `/api/chat/stream` SSE, `/api/documents/upload` & `/status`), `X-API-Key` auth, Redis cache & rate limit | **Done** |
+| **Phase 8** | Plan-and-execute loop (`planner_node`, `executor_node`, `reflector_node`) with step/replan caps & `asyncio.timeout` | **Done** |
+| **Phase 9** | Next.js + Tailwind UI (`frontend/`), server-side `X-API-Key` proxies, `lib/sse.ts` + Vitest tests | **Done** |
+| **Phase 10** | Optional Langfuse v5 callback handler + MCP tool spans (`backend/core/tracing.py`) | **Done** |
+| **Phase 11** | 24-item golden dataset + routing, SQL execution, and RAGAS eval scripts (`backend/evals/`) | **Done** |
+| **Phase 12** | Multi-stage `Dockerfile`, full `docker-compose.yml`, `Caddyfile`, GitHub Actions CI/CD, [DEPLOY.md](./DEPLOY.md) | **Done** |
+| **Phase 13** | Human-facing root `README.md`, finalized `DECISIONS.md`, Definition of Done verification | **Done** |
 
 ---
 
@@ -115,11 +118,11 @@ flowchart LR
 | **`pymupdf`** | `2.2` | `backend/ingestion/indexer.py` | Fast, reliable per-page PDF text extraction keeping 1-based page numbers for citations. |
 | **`qdrant-client` & `fastembed`** | `1.20.0` / `0.9.1` | `backend/ingestion/indexer.py`, `rag_server.py` | Stores named `dense` + `sparse` (BM25) vectors and runs RRF hybrid fusion; supports `:memory:` for offline tests. |
 | **`reportlab` & `boto3`** | `5.1.3` / `1.44.20` | `backend/scripts/make_sample_pdfs.py`, `storage.py` | Generates the 2-page policy PDFs and provides AWS S3 object storage alongside local disk storage. |
-| **Docker Compose** | `docker-compose.yml` | `postgres:16-alpine`, `redis:7-alpine`, `qdrant` | Spins up local Postgres (auto-running `backend/db/init.sql`), Redis, and Qdrant (`--profile local`). |
-
-### Upcoming Libraries (Not Installed Yet — Planned for Phases 6–11)
-- **Phase 6–8 (Agent + API)**: `langgraph`, `langchain-core`, `langchain-mcp-adapters`, `fastapi`, `redis`, `sse-starlette`
-- **Phase 9–11 (UI + Observability + Evals)**: Next.js + Tailwind (`frontend/`), `langfuse`, `ragas`
+| **`langgraph` & `langchain-core`** | `1.2.25` / `1.9.2` | `backend/agent/*` | Runs the stateful router + plan-and-execute graph with `MemorySaver` thread memory and `astream_events` v2 token streaming. |
+| **`fastapi`, `sse-starlette`, `redis`** | `0.165.2` / `3.7.1` / `8.2.0` | `backend/api/*`, `backend/cache/*` | Exposes REST + SSE streaming endpoints, `X-API-Key` auth, fixed-window rate limiting, versioned cache, and upload job status. |
+| **`langfuse`** | `5.3.0` | `backend/core/tracing.py` | Optional observability: LangGraph callback tracing + manual MCP tool spans when keys are set. |
+| **Next.js, Tailwind, Vitest** | `15.5.x` / `4.x` / `3.2.x` | `frontend/*` | Responsive 3-pane UI, server-side `X-API-Key` proxies, streaming `fetch` SSE parser, and parser tests. |
+| **Docker Compose & Caddy** | `docker-compose.yml`, `Caddyfile` | Root infra files | Runs Postgres, Redis, Qdrant, MCP servers, FastAPI, and Caddy TLS with unbuffered SSE. |
 
 ---
 

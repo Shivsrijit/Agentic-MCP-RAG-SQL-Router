@@ -12,7 +12,7 @@ async def require_api_key_and_rate_limit(
     request: Request,
     x_api_key: Annotated[str | None, Header(alias="X-API-Key")] = None,
 ) -> str:
-    """Verify `X-API-Key` using constant-time comparison and enforce per-minute rate limit."""
+    # Verifying `X-API-Key` using constant-time comparison and enforce per-minute rate limit.
     deps = request.app.state.deps
     expected_key = deps.settings.app_api_key
 

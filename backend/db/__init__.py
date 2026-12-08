@@ -1,1 +1,1 @@
-"""Database schema and seed utilities."""
+# Handling database schema and seed utilities.

@@ -20,13 +20,13 @@ _schema_cache: tuple[float, str] | None = None
 
 
 def clear_schema_cache() -> None:
-    """Clear the cached database schema (handy in unit tests)."""
+    # Clearing the cached database schema (handy in unit tests).
     global _schema_cache
     _schema_cache = None
 
 
 def format_schema_for_prompt(schema_dict: dict[str, Any]) -> str:
-    """Turn `get_database_schema` JSON into a compact, readable text block for the LLM."""
+    # Turning `get_database_schema` JSON into a compact, readable text block for the LLM.
     tables = schema_dict.get("tables", [])
     if not tables:
         return "(no tables available)"
@@ -47,7 +47,7 @@ def format_schema_for_prompt(schema_dict: dict[str, Any]) -> str:
 
 
 async def get_cached_schema_text(mcp: MCPClientProtocol) -> str:
-    """Return formatted schema text, fetching via `sql-mcp` at most once every 5 minutes."""
+    # Returning formatted schema text, fetching via `sql-mcp` at most once every 5 minutes.
     global _schema_cache
     now = time.monotonic()
     if _schema_cache is not None and (now - _schema_cache[0]) < _SCHEMA_CACHE_TTL_S:
@@ -70,7 +70,7 @@ def _clean_sql(raw: str) -> str:
 
 
 def format_history_lines(messages: list[dict[str, str]], limit: int = 6) -> str:
-    """Format the last `limit` conversation turns for prompt context."""
+    # Formatting the last `limit` conversation turns for prompt context.
     if not messages or limit <= 0:
         return "(none)"
     recent = messages[-limit:]
@@ -86,7 +86,7 @@ async def generate_and_run_sql(
     prior_results: str = "(none)",
     history_limit: int = 6,
 ) -> tuple[SQLResult, list[str]]:
-    """Generate a single SELECT, run it via `sql-mcp`, and retry once if it fails."""
+    # Generating a single SELECT, run it via `sql-mcp`, and retry once if it fails.
     schema_text = await get_cached_schema_text(mcp)
     history_text = format_history_lines(history or [], limit=history_limit)
     today = today_iso()

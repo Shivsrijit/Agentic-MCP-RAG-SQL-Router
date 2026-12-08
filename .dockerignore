@@ -1,0 +1,13 @@
+.git
+.venv
+.pytest_cache
+.ruff_cache
+__pycache__
+*.egg-info
+.env
+data/
+docs/sample_pdfs/
+frontend/
+evals/results/
+backend/evals/results/
+node_modules/

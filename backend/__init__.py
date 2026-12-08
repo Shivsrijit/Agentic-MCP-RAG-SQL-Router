@@ -1,1 +1,1 @@
-"""Backend package for Agentic MCP RAG-SQL Router."""
+# Handling backend package for Agentic MCP RAG-SQL Router.

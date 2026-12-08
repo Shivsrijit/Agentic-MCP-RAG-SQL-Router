@@ -8,7 +8,7 @@ from pydantic import BaseModel, Field, field_validator
 
 
 class ChatRequest(BaseModel):
-    """Input payload for `POST /api/chat/stream`."""
+    # Handling input payload for `POST /api/chat/stream`.
 
     query: str = Field(min_length=1, max_length=2000)
     session_id: str | None = None
@@ -23,21 +23,21 @@ class ChatRequest(BaseModel):
 
 
 class HealthResponse(BaseModel):
-    """Status payload returned by `GET /api/health`."""
+    # Handling status payload returned by `GET /api/health`.
 
     status: Literal["ok", "degraded"]
     checks: dict[str, str]
 
 
 class UploadResponse(BaseModel):
-    """Immediate 202 response returned after queuing a PDF for indexing."""
+    # Handling immediate 202 response returned after queuing a PDF for indexing.
 
     document_id: str
     status: Literal["queued"]
 
 
 class DocStatusResponse(BaseModel):
-    """Indexing status payload returned by `GET /api/documents/{id}/status`."""
+    # Indexing status payload returned by `GET /api/documents/{id}/status`.
 
     document_id: str
     status: Literal["queued", "processing", "indexed", "failed"]

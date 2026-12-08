@@ -27,6 +27,12 @@ This document records deviations from `AGENT_BUILD_SPEC.md`, API adaptations for
 - **MCP client implementation**: `langchain-mcp-adapters==0.3.1` fails on import with `mcp==2.3.0` (`ImportError: cannot import name 'RequestContext' from 'mcp.shared.context'`). Per Section 2 of the spec, `backend/agent/mcp_client.py` uses `fastmcp.Client` (backed by the official `mcp` Streamable HTTP client) directly behind an `MCPClientProtocol` so unit tests can inject a stub cleanly.
 - **Token streaming in LangGraph**: `synthesizer_node` streams tokens from `LLMClient.stream_text()` and dispatches `synthesizer_token` custom events via `langchain_core.callbacks.adispatch_custom_event`, which LangGraph `astream_events(..., version="v2")` emits live with `metadata.langgraph_node == "synthesizer_node"`.
 
+## Phase 9–12: Frontend, Langfuse, Evals, and Deployment
+- **Next.js status proxy & platform timeouts**: Added `frontend/src/app/api/documents/[id]/status/route.ts` alongside `/api/chat` and `/api/upload` so polling document status also keeps `APP_API_KEY` strictly server-side. `maxDuration = 60` is configured on `/api/chat` and `/api/upload` (note: Vercel Hobby tiers cap serverless execution lower than Pro/EC2; long streaming runs are safe on Pro or self-hosted Node/Docker).
+- **Langfuse v5 (`langfuse==5.3.0`)**: `langfuse.langchain.CallbackHandler` accepts `public_key` and `trace_context={"trace_id": ...}`, with `langfuse_session_id` and `langfuse_tags` passed via LangGraph `config["metadata"]`. Manual MCP tool spans use `client.start_observation(..., as_type="tool")`.
+- **3-folder root preservation**: Kept `backend/evals/` inside `backend/` and placed `Caddyfile` at root (instead of creating extra `evals/` or `deploy/` top-level folders) to preserve the requested `backend/`, `frontend/`, `docs/` root folder layout.
+
+
 
 
 

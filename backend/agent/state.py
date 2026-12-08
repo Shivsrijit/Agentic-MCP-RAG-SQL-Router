@@ -13,14 +13,14 @@ def _merge_messages(left: list[dict[str, str]], right: list[dict[str, str]]) -> 
 
 
 class RouterDecision(BaseModel):
-    """Structured output from `router_node` classifying the incoming query."""
+    # Handling structured output from `router_node` classifying the incoming query.
 
     route: Literal["direct", "rag", "sql", "complex"]
     reason: str
 
 
 class PlanStep(BaseModel):
-    """One step in a multi-step execution plan."""
+    # Handling one step in a multi-step execution plan.
 
     id: int = Field(ge=1)
     goal: str
@@ -30,26 +30,26 @@ class PlanStep(BaseModel):
 
 
 class Plan(BaseModel):
-    """Ordered list of execution steps produced by the planner."""
+    # Handling ordered list of execution steps produced by the planner.
 
     steps: list[PlanStep] = Field(min_length=1)
 
 
 class ReflectDecision(BaseModel):
-    """Structured output for the optional LLM sufficiency check in `reflector_node`."""
+    # Handling structured output for the optional LLM sufficiency check in `reflector_node`.
 
     sufficient: bool
     reason: str
 
 
 class SQLQueryOutput(BaseModel):
-    """Structured SQL output when generating a single PostgreSQL SELECT."""
+    # Handling structured SQL output when generating a single PostgreSQL SELECT.
 
     sql: str
 
 
 class Chunk(BaseModel):
-    """Retrieved document chunk returned by `rag-mcp`."""
+    # Handling retrieved document chunk returned by `rag-mcp`.
 
     doc_name: str
     page: int
@@ -59,7 +59,7 @@ class Chunk(BaseModel):
 
 
 class Citation(BaseModel):
-    """Citation metadata emitted to the client and displayed alongside badges."""
+    # Handling citation metadata emitted to the client and displayed alongside badges.
 
     doc_name: str
     page: int
@@ -68,7 +68,7 @@ class Citation(BaseModel):
 
 
 class SQLResult(BaseModel):
-    """Structured result from executing a read-only SQL query via `sql-mcp`."""
+    # Handling structured result from executing a read-only SQL query via `sql-mcp`.
 
     ok: bool
     executed_sql: str = ""
@@ -81,7 +81,7 @@ class SQLResult(BaseModel):
 
 
 class StepResult(BaseModel):
-    """Captured outcome of a single plan step stored in `step_results[step_id]`."""
+    # Handling captured outcome of a single plan step stored in `step_results[step_id]`.
 
     step_id: int
     tool: Literal["rag", "sql", "none"]
@@ -93,7 +93,7 @@ class StepResult(BaseModel):
 
 
 class AgentState(TypedDict, total=False):
-    """State dictionary flowing through the compiled LangGraph workflow."""
+    # Handling state dictionary flowing through the compiled LangGraph workflow.
 
     messages: Annotated[list[dict[str, str]], _merge_messages]
     session_id: str

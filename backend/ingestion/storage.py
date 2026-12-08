@@ -9,7 +9,7 @@ from typing import Any, Protocol
 
 
 class StorageBackend(Protocol):
-    """Async interface for reading and writing raw document bytes."""
+    # Handling async interface for reading and writing raw document bytes.
 
     async def save(self, key: str, data: bytes) -> str: ...
 
@@ -21,7 +21,7 @@ class StorageBackend(Protocol):
 
 
 class LocalStorage:
-    """Stores PDFs under a local directory on disk (used when STORAGE_BACKEND=local)."""
+    # Handling stores PDFs under a local directory on disk (used when STORAGE_BACKEND=local).
 
     def __init__(self, base_dir: str | Path) -> None:
         self.base_dir = Path(base_dir).resolve()
@@ -36,7 +36,7 @@ class LocalStorage:
         return target
 
     async def save(self, key: str, data: bytes) -> str:
-        """Write bytes to `base_dir/key` and return the normalized storage key."""
+        # Writing bytes to `base_dir/key` and return the normalized storage key.
         target = self._safe_path(key)
 
         def _write() -> None:
@@ -47,17 +47,17 @@ class LocalStorage:
         return target.relative_to(self.base_dir).as_posix()
 
     async def load(self, key: str) -> bytes:
-        """Read bytes from `base_dir/key`."""
+        # Reading bytes from `base_dir/key`.
         target = self._safe_path(key)
         return await asyncio.to_thread(target.read_bytes)
 
     async def exists(self, key: str) -> bool:
-        """Check if `key` exists on disk."""
+        # Checking if `key` exists on disk.
         target = self._safe_path(key)
         return await asyncio.to_thread(target.exists)
 
     async def list_keys(self, prefix: str = "") -> list[str]:
-        """List stored relative keys matching `prefix`."""
+        # Listing stored relative keys matching `prefix`.
 
         def _scan() -> list[str]:
             keys: list[str] = []
@@ -72,7 +72,7 @@ class LocalStorage:
 
 
 class S3Storage:
-    """Stores PDFs in an AWS S3 bucket (used when STORAGE_BACKEND=s3)."""
+    # Handling stores PDFs in an AWS S3 bucket (used when STORAGE_BACKEND=s3).
 
     def __init__(self, bucket: str, region: str) -> None:
         import boto3
@@ -82,7 +82,7 @@ class S3Storage:
         self._client = boto3.client("s3", region_name=region)
 
     async def save(self, key: str, data: bytes) -> str:
-        """Upload `data` to `s3://bucket/key` and return the object key."""
+        # Uploading `data` to `s3://bucket/key` and return the object key.
         clean_key = key.lstrip("/")
         await asyncio.to_thread(
             self._client.put_object,
@@ -94,7 +94,7 @@ class S3Storage:
         return clean_key
 
     async def load(self, key: str) -> bytes:
-        """Download object bytes from S3."""
+        # Downloading object bytes from S3.
         clean_key = key.lstrip("/")
 
         def _get() -> bytes:
@@ -104,7 +104,7 @@ class S3Storage:
         return await asyncio.to_thread(_get)
 
     async def exists(self, key: str) -> bool:
-        """Check whether an S3 object exists via HeadObject."""
+        # Checking whether an S3 object exists via HeadObject.
         from botocore.exceptions import ClientError
 
         clean_key = key.lstrip("/")
@@ -119,7 +119,7 @@ class S3Storage:
         return await asyncio.to_thread(_head)
 
     async def list_keys(self, prefix: str = "") -> list[str]:
-        """List all S3 object keys starting with `prefix`."""
+        # Listing all S3 object keys starting with `prefix`.
 
         def _list() -> list[str]:
             paginator = self._client.get_paginator("list_objects_v2")
@@ -133,7 +133,7 @@ class S3Storage:
 
 
 def get_storage_backend(cfg: Any | None = None) -> StorageBackend:
-    """Pick LocalStorage or S3Storage based on `STORAGE_BACKEND`."""
+    # Picking LocalStorage or S3Storage based on `STORAGE_BACKEND`.
     from backend.core.config import settings as default_settings
 
     active = cfg or default_settings

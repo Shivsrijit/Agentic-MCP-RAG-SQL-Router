@@ -19,7 +19,7 @@ logger = get_logger("api.sse")
 
 
 def format_sse(event_name: str, data: dict[str, Any]) -> ServerSentEvent:
-    """Wrap an event name and JSON-serializable dict as a Starlette SSE event."""
+    # Wrapping an event name and JSON-serializable dict as a Starlette SSE event.
     return ServerSentEvent(event=event_name, data=json.dumps(data, default=str))
 
 
@@ -52,9 +52,10 @@ async def stream_chat_sse(
     cache: Any,
     cache_ttl_s: int,
     callbacks: list[Any] | None = None,
+    langfuse_metadata: dict[str, Any] | None = None,
     trace_id: str | None = None,
 ) -> AsyncIterator[ServerSentEvent]:
-    """Stream SSE events for a single chat query, using cache on eligible first turns."""
+    # Streaming SSE events for a single chat query, using cache on eligible first turns.
     started = time.perf_counter()
     active_trace_id = trace_id or generate_trace_id()
 
@@ -103,6 +104,8 @@ async def stream_chat_sse(
     config: dict[str, Any] = {"configurable": {"thread_id": session_id}}
     if callbacks:
         config["callbacks"] = callbacks
+    if langfuse_metadata:
+        config["metadata"] = langfuse_metadata
 
     accumulated_citations: list[dict[str, Any]] = []
     citations_emitted = False

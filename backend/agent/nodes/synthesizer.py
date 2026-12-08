@@ -71,7 +71,7 @@ async def synthesizer_node(
     llm: LLMClient,
     history_limit: int = 6,
 ) -> dict[str, Any]:
-    """Stream the final response tokens and update conversation `messages`."""
+    # Streaming the final response tokens and update conversation `messages`.
     query = state.get("query", "")
     history_text = format_history_lines(state.get("messages", []), limit=history_limit)
     today = today_iso()

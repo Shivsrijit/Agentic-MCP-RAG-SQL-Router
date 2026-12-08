@@ -39,6 +39,71 @@ services:
       timeout: 5s
       retries: 10
 
+  # MCP servers are kept strictly on the internal compose network (no host ports in prod)
+  sql-mcp:
+    build: .
+    command: ["python", "-m", "backend.mcp_servers.sql_server"]
+    env_file: .env
+    depends_on:
+      postgres:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "python -c \"import socket; s=socket.create_connection(('127.0.0.1',8002),2); s.close()\""]
+      interval: 10s
+      timeout: 5s
+      retries: 6
+
+  rag-mcp:
+    build: .
+    command: ["python", "-m", "backend.mcp_servers.rag_server"]
+    env_file: .env
+    healthcheck:
+      test: ["CMD-SHELL", "python -c \"import socket; s=socket.create_connection(('127.0.0.1',8001),2); s.close()\""]
+      interval: 10s
+      timeout: 5s
+      retries: 6
+
+  backend:
+    build: .
+    command: ["uvicorn", "backend.api.main:app", "--host", "0.0.0.0", "--port", "8000"]
+    env_file: .env
+    ports:
+      - "8000:8000"
+    volumes:
+      - ./data:/app/data
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      sql-mcp:
+        condition: service_healthy
+      rag-mcp:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "python -c \"import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/api/health', timeout=3)\""]
+      interval: 10s
+      timeout: 5s
+      retries: 6
+
+  caddy:
+    image: caddy:2-alpine
+    profiles: ["prod"]
+    ports:
+      - "80:80"
+      - "443:443"
+    environment:
+      API_DOMAIN: ${API_DOMAIN:-localhost}
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    depends_on:
+      backend:
+        condition: service_healthy
+
 volumes:
   postgres_data:
   qdrant_data:
+  caddy_data:
+  caddy_config:

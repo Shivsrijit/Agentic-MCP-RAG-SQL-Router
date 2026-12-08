@@ -17,7 +17,7 @@ logger = get_logger("agent.mcp_client")
 
 
 class MCPClientProtocol(Protocol):
-    """Interface shared by live Streamable HTTP MCP client and offline test stubs."""
+    # Handling interface shared by live Streamable HTTP MCP client and offline test stubs.
 
     async def search_documents(self, query: str, top_k: int = 5) -> dict[str, Any]: ...
 
@@ -45,7 +45,7 @@ def _unwrap_mcp_result(result: Any) -> dict[str, Any]:
 
 
 class MCPToolClient:
-    """Connects to rag-mcp and sql-mcp over Streamable HTTP with timing & tracing."""
+    # Handling connects to rag-mcp and sql-mcp over Streamable HTTP with timing & tracing.
 
     def __init__(
         self,
@@ -62,7 +62,7 @@ class MCPToolClient:
         self.traces: list[dict[str, Any]] = []
 
     def pop_traces(self) -> list[dict[str, Any]]:
-        """Drain and return tool trace entries recorded since the last pop."""
+        # Draining and return tool trace entries recorded since the last pop.
         out = list(self.traces)
         self.traces.clear()
         return out
@@ -109,7 +109,7 @@ class MCPToolClient:
             )
 
     async def search_documents(self, query: str, top_k: int = 5) -> dict[str, Any]:
-        """Search policy PDFs via `rag-mcp`."""
+        # Searching policy PDFs via `rag-mcp`.
         return await self._call(
             self.rag_url,
             "search_documents",
@@ -118,7 +118,7 @@ class MCPToolClient:
         )
 
     async def get_schema(self) -> dict[str, Any]:
-        """Fetch allowlisted PostgreSQL schema metadata via `sql-mcp`."""
+        # Fetching allowlisted PostgreSQL schema metadata via `sql-mcp`.
         return await self._call(
             self.sql_url,
             "get_database_schema",
@@ -127,7 +127,7 @@ class MCPToolClient:
         )
 
     async def run_query(self, sql: str) -> dict[str, Any]:
-        """Execute a read-only SELECT query via `sql-mcp`."""
+        # Executing a read-only SELECT query via `sql-mcp`.
         return await self._call(
             self.sql_url,
             "run_read_only_query",
@@ -137,7 +137,7 @@ class MCPToolClient:
 
 
 class StubMCPClient:
-    """In-memory stub MCP client for deterministic offline agent tests."""
+    # Handling in-memory stub MCP client for deterministic offline agent tests.
 
     def __init__(
         self,
@@ -175,13 +175,13 @@ class StubMCPClient:
         self.traces: list[dict[str, Any]] = []
 
     def pop_traces(self) -> list[dict[str, Any]]:
-        """Drain recorded stub tool traces."""
+        # Draining recorded stub tool traces.
         out = list(self.traces)
         self.traces.clear()
         return out
 
     async def search_documents(self, query: str, top_k: int = 5) -> dict[str, Any]:
-        """Return next queued RAG response or a default empty hit list."""
+        # Returning next queued RAG response or a default empty hit list.
         self.calls.append(("search_documents", {"query": query, "top_k": top_k}))
         res = (
             self.rag_queue.pop(0)
@@ -205,13 +205,13 @@ class StubMCPClient:
         return res
 
     async def get_schema(self) -> dict[str, Any]:
-        """Return the configured stub database schema."""
+        # Returning the configured stub database schema.
         self.calls.append(("get_database_schema", {}))
         self.traces.append({"tool": "get_database_schema", "args": {}, "latency_ms": 1, "ok": True})
         return self.schema_response
 
     async def run_query(self, sql: str) -> dict[str, Any]:
-        """Return next queued SQL response or a simple one-row stub."""
+        # Returning next queued SQL response or a simple one-row stub.
         self.calls.append(("run_read_only_query", {"sql": sql}))
         res = (
             self.sql_queue.pop(0)

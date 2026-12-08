@@ -24,7 +24,7 @@ htmlcov/
 
 # Local data & generated outputs
 data/
-evals/results/
+backend/evals/results/
 
 # Node / Next.js
 node_modules/
@@ -32,6 +32,7 @@ frontend/.next/
 frontend/out/
 frontend/dist/
 frontend/.env*.local
+frontend/*.tsbuildinfo
 npm-debug.log*
 
 # OS & Editors

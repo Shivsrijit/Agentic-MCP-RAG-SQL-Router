@@ -10,7 +10,7 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
 class Settings(BaseSettings):
-    """Application settings validated from env vars and `.env`."""
+    # Handling application settings validated from env vars and `.env`.
 
     model_config = SettingsConfigDict(
         env_file=".env",
@@ -114,12 +114,12 @@ class Settings(BaseSettings):
 
     @property
     def resolved_embed_dim(self) -> int:
-        """Return the embedding vector size as an int."""
+        # Returning the embedding vector size as an int.
         return self.embed_dim if self.embed_dim is not None else 768
 
 
 def load_settings() -> Settings:
-    """Build a fresh Settings object from the current environment."""
+    # Building a fresh Settings object from the current environment.
     return Settings()
 
 

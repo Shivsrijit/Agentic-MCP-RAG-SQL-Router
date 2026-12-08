@@ -17,7 +17,7 @@ async def router_node(
     llm: LLMClient,
     history_limit: int = 6,
 ) -> dict[str, Any]:
-    """Classify the user question and reset per-turn agent working state."""
+    # Classifying the user question and reset per-turn agent working state.
     question = state.get("query", "")
     history_text = format_history_lines(state.get("messages", []), limit=history_limit)
     prompt = ROUTER_PROMPT.format(
