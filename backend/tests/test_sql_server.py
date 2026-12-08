@@ -1,4 +1,4 @@
-"""Unit and integration tests for the SQL MCP server (Phase 3)."""
+# Unit and integration tests for the SQL MCP server (tool calls, errors, Streamable HTTP).
 
 from __future__ import annotations
 

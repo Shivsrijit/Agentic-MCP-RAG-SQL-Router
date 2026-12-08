@@ -1,4 +1,4 @@
-# Build Progress & Architecture Guide (Phases 0–3)
+# Build Progress & Architecture Guide (Phases 0–5)
 
 This guide explains **everything built so far**, **how the pieces fit together**, and **every library and framework used** (and why), written so you can understand the whole codebase in about 10 minutes.
 
@@ -6,7 +6,7 @@ This guide explains **everything built so far**, **how the pieces fit together**
 
 ## 1. Current Status at a Glance
 
-The project is being built phase by phase following [AGENT_BUILD_SPEC.md](./AGENT_BUILD_SPEC.md). We paused at **Checkpoint 1 (end of Phase 3)**.
+The project is being built phase by phase following [AGENT_BUILD_SPEC.md](./AGENT_BUILD_SPEC.md). We are currently at **Checkpoint 2 (end of Phase 5)**.
 
 | Phase | Scope | Status |
 |---|---|---|
@@ -14,12 +14,13 @@ The project is being built phase by phase following [AGENT_BUILD_SPEC.md](./AGEN
 | **Phase 1** | PostgreSQL schema (`init.sql`), read-only DB role, deterministic demo seed script (`seed.py`), Docker Compose (`postgres` + `redis`) | **Done** |
 | **Phase 2** | AST-based SQL guardrails (`sql_guardrails.py`) built test-first (TDD) | **Done** |
 | **Phase 3** | Read-only SQL MCP server (`sql_server.py`) over Streamable HTTP + smoke script | **Done** |
-| **Phase 4–5** | PDF ingestion, `RecursiveCharacterTextSplitter`, Qdrant hybrid (dense + BM25), RAG MCP server | Upcoming |
+| **Phase 4** | PDF storage (`LocalStorage`/`S3Storage`), `RecursiveCharacterTextSplitter`, Qdrant hybrid (dense + BM25) indexer, sample policy PDFs | **Done** |
+| **Phase 5** | Hybrid RAG MCP server (`rag_server.py`) over Streamable HTTP (`search_documents` + `list_indexed_documents`) | **Done** |
 | **Phase 6–8** | LangGraph agent (Router, Fast Paths, Planner/Executor/Reflector/Synthesizer), FastAPI + SSE + Redis | Upcoming |
 | **Phase 9–13** | Next.js frontend (`frontend/`), Langfuse observability, RAGAS/SQL evals, Caddy/CI/CD | Upcoming |
 
-> **Why isn't LangChain / LangGraph / Next.js code in the repo yet?**  
-> Because we stopped at Checkpoint 1 (Phase 3). Text splitting (`langchain-text-splitters`) arrives in Phase 4, LangGraph orchestration arrives in Phases 6–8, and the Next.js UI arrives in Phase 9.
+> **Why isn't LangGraph / FastAPI / Next.js code in the repo yet?**  
+> Phases 4–5 completed the document ingestion and RAG MCP layer (including `langchain-text-splitters`). Next up are Phases 6–8 (LangGraph router, plan-and-execute loop, FastAPI SSE) and Phase 9 (Next.js UI).
 
 ---
 
@@ -110,10 +111,13 @@ flowchart LR
 | **`python-dotenv`** | `1.2.4` | `seed.py`, `sql_server.py`, `mcp_smoke.py` | Loads `.env` variables for standalone CLI scripts and MCP server processes. |
 | **`pytest` & `pytest-asyncio`** | `9.2.0` / `1.5.0` | `backend/tests/*` | Runs async and sync unit/integration tests (`-m "not integration"` runs 100% offline). |
 | **`ruff`** | `0.17.6` | Repo-wide linting | Fast Python linter & import sorter enforcing clean, consistent code style. |
-| **Docker Compose** | `docker-compose.yml` | `postgres:16-alpine`, `redis:7-alpine` | Spins up local Postgres (auto-running `backend/db/init.sql`) and Redis with healthchecks. |
+| **`langchain-text-splitters`** | `1.2.0` | `backend/ingestion/indexer.py` | Splits extracted PDF pages into overlapping 800-char chunks (`150` overlap) cleanly at paragraph/sentence boundaries. |
+| **`pymupdf`** | `2.2` | `backend/ingestion/indexer.py` | Fast, reliable per-page PDF text extraction keeping 1-based page numbers for citations. |
+| **`qdrant-client` & `fastembed`** | `1.20.0` / `0.9.1` | `backend/ingestion/indexer.py`, `rag_server.py` | Stores named `dense` + `sparse` (BM25) vectors and runs RRF hybrid fusion; supports `:memory:` for offline tests. |
+| **`reportlab` & `boto3`** | `5.1.3` / `1.44.20` | `backend/scripts/make_sample_pdfs.py`, `storage.py` | Generates the 2-page policy PDFs and provides AWS S3 object storage alongside local disk storage. |
+| **Docker Compose** | `docker-compose.yml` | `postgres:16-alpine`, `redis:7-alpine`, `qdrant` | Spins up local Postgres (auto-running `backend/db/init.sql`), Redis, and Qdrant (`--profile local`). |
 
-### Upcoming Libraries (Not Installed Yet — Planned for Phases 4–11)
-- **Phase 4–5 (RAG)**: `langchain-text-splitters`, `pymupdf`, `qdrant-client`, `fastembed`, `reportlab`, `boto3`
+### Upcoming Libraries (Not Installed Yet — Planned for Phases 6–11)
 - **Phase 6–8 (Agent + API)**: `langgraph`, `langchain-core`, `langchain-mcp-adapters`, `fastapi`, `redis`, `sse-starlette`
 - **Phase 9–11 (UI + Observability + Evals)**: Next.js + Tailwind (`frontend/`), `langfuse`, `ragas`
 

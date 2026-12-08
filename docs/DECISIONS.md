@@ -18,5 +18,11 @@ This document records deviations from `AGENT_BUILD_SPEC.md`, API adaptations for
 ## Repository Reorganization (Post-Checkpoint 1)
 - **3-folder root layout**: Reorganized the root directory to contain only `backend/`, `frontend/`, and `docs/` (plus standard root config files `.env.example`, `.gitignore`, `docker-compose.yml`, `pyproject.toml`, and a minimal root `README.md` linking into `docs/`). Moved `db/`, `mcp_servers/`, `scripts/`, and `tests/` inside `backend/`, and consolidated all markdown documentation (`AGENT_BUILD_SPEC.md`, `app_disc.md`, `DECISIONS.md`, `PROGRESS_GUIDE.md`) under `docs/`.
 
+## Phase 4 & 5: Document Ingestion, Qdrant, & RAG MCP Server
+- **Offline sparse BM25 fallback (`SimpleBM25Sparse`)**: `fastembed.SparseTextEmbedding("Qdrant/bm25")` fetches model assets from Hugging Face on first run, which fails in airgapped/offline environments. In `FAKE_MODELS=1` mode, `get_sparse_embedder()` selects `SimpleBM25Sparse` (deterministic token-frequency hashing via `zlib.crc32` preserving hyphenated policy codes like `POL-RET-14`), while live mode (`FAKE_MODELS=0`) uses `FastEmbedSparse` (`Qdrant/bm25`).
+- **Qdrant collection schema**: Uses named vectors `dense` (`VectorParams`, cosine, size `EMBED_DIM`) and `sparse` (`SparseVectorParams(modifier=Modifier.IDF)`), queried with two `Prefetch` branches merged via `FusionQuery(fusion=Fusion.RRF)`.
+- **In-memory Qdrant testing**: `qdrant-client` 1.20 supports `AsyncQdrantClient(":memory:")` with full sparse IDF + RRF support, allowing deterministic unit and Streamable HTTP smoke tests without a Docker Qdrant container.
+
+
 
 

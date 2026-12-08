@@ -1,8 +1,5 @@
-"""End-to-end smoke-test client for MCP servers over streamable HTTP.
-
-Run this against a live MCP server (e.g. `python -m backend.scripts.mcp_smoke`)
-to verify tool discovery, valid queries, guardrail blocks, and error formatting.
-"""
+# End-to-end smoke client for testing our MCP servers over Streamable HTTP.
+# Run via: `python -m backend.scripts.mcp_smoke`
 
 from __future__ import annotations
 
@@ -71,20 +68,28 @@ async def smoke_sql(sql_url: str) -> None:
 
 
 async def smoke_rag(rag_url: str) -> None:
-    """Exercise `rag-mcp` once Phase 5 is implemented."""
+    """Exercise `rag-mcp`: list tools, list indexed PDFs, and check hybrid search."""
     print(f"Connecting to rag-mcp at {rag_url} ...")
     async with Client(rag_url) as client:
         tools = await client.list_tools()
         tool_names = [t.name for t in tools]
         print("rag-mcp tools:", tool_names)
+        assert "search_documents" in tool_names
+        assert "list_indexed_documents" in tool_names
+
         docs = _extract_payload(await client.call_tool("list_indexed_documents", {}))
         print("indexed documents:", docs)
+        assert len(docs.get("documents", [])) >= 1
+
         hits = _extract_payload(
             await client.call_tool(
                 "search_documents", {"query": "refund over $200 approval", "top_k": 3}
             )
         )
         print("search results:", hits)
+        results = hits.get("results", [])
+        assert len(results) >= 1
+        assert any(r["doc_name"] == "Return_and_Refund_Policy.pdf" for r in results)
 
 
 async def _run(args: argparse.Namespace) -> None:
@@ -101,8 +106,8 @@ def main() -> None:
     parser.add_argument(
         "--only",
         choices=["sql", "rag", "all"],
-        default="sql",
-        help="Which server(s) to verify (default: sql).",
+        default="all",
+        help="Which server(s) to verify (default: all).",
     )
     parser.add_argument(
         "--sql-url",

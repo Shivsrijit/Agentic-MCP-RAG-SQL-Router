@@ -1,4 +1,4 @@
-"""Test-driven suite for SQL AST guardrails (Phase 2)."""
+# TDD test suite for SQL AST guardrails (every unsafe pattern and safe query shape).
 
 from __future__ import annotations
 

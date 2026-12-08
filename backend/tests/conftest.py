@@ -1,8 +1,5 @@
-"""Shared pytest fixtures for offline unit tests.
-
-Sets `FAKE_MODELS=1` before any application modules import `Settings`, so the
-unit test suite never requires a `.env` file, Gemini keys, or network access.
-"""
+# Shared pytest setup: force FAKE_MODELS=1 before any module imports Settings,
+# so unit tests always run offline without needing `.env` or live API keys.
 
 from __future__ import annotations
 

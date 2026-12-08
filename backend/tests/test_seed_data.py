@@ -1,4 +1,4 @@
-"""Unit tests verifying deterministic seed data invariants from Section 6.2."""
+# Unit tests verifying the deterministic demo seed data meets all Section 6.2 rules.
 
 from __future__ import annotations
 

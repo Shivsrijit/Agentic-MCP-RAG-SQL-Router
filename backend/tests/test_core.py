@@ -1,4 +1,4 @@
-"""Unit tests for Phase 0 core utilities (config, fakes, date overrides, logging)."""
+# Unit tests for core utilities (config validation, fake LLM/embedder, date pin, log redaction).
 
 from __future__ import annotations
 

@@ -1,11 +1,7 @@
-"""AST-based SQL guardrails for safe, read-only PostgreSQL execution.
-
-Why not use simple regex/keyword checks?
-Regexes are easy to bypass (e.g., DML hidden inside a `WITH ...` CTE or
-comment obfuscation like `SEL/**/ECT`). Instead, we tokenize and parse the
-query into a PostgreSQL AST with `sqlglot`, walk *every single node* in the tree,
-and only rewrite/return queries that pass all structural rules.
-"""
+# AST-based SQL guardrails for safe, read-only Postgres queries.
+# Regex checks are easy to fool (DML tucked inside a `WITH` CTE, `SEL/**/ECT`, etc.),
+# so we tokenize and parse the SQL into a full Postgres AST via `sqlglot`, walk every
+# node in the tree, and inject/clamp LIMIT before anything ever reaches Postgres.
 
 from __future__ import annotations
 

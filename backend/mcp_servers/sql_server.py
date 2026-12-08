@@ -1,9 +1,6 @@
-"""Read-only PostgreSQL MCP server exposed over streamable HTTP (port 8002, `/mcp`).
-
-This process sits between the LangGraph agent and PostgreSQL. It exposes two
-MCP tools—`get_database_schema` and `run_read_only_query`—and pairs AST
-validation (`sql_guardrails.py`) with a read-only Postgres role and transaction.
-"""
+# Read-only PostgreSQL MCP server exposed over Streamable HTTP (port 8002, `/mcp`).
+# Sits between the LangGraph agent and Postgres: exposes `get_database_schema` and
+# `run_read_only_query`, pairing `sql_guardrails.py` with a read-only Postgres role.
 
 from __future__ import annotations
 

@@ -1,10 +1,6 @@
-"""Date helpers with deterministic test override support.
-
-Prompts (router, planner, SQL generation) need to know "today's date" so
-relative questions like "refunds from last month" resolve accurately.
-Using a ContextVar here lets async tests freeze the date without mutating
-global state across concurrent test tasks.
-"""
+# Helper for getting today's date in prompts, with an easy test override.
+# Prompts need a real date so questions like "refunds last month" work properly.
+# Using a ContextVar lets async tests pin a fake date without stepping on each other.
 
 from __future__ import annotations
 
@@ -17,7 +13,7 @@ _today_override: ContextVar[str | None] = ContextVar("today_override", default=N
 
 
 def today_iso() -> str:
-    """Return today's date as `YYYY-MM-DD`, or the active test override."""
+    """Return today's date as YYYY-MM-DD (or the pinned test date)."""
     override = _today_override.get()
     if override is not None:
         return override
@@ -25,13 +21,13 @@ def today_iso() -> str:
 
 
 def set_today_override(iso_date: str | None) -> None:
-    """Pin `today_iso()` to a fixed date string, or pass `None` to clear it."""
+    """Pin today_iso() to a specific date string, or pass None to clear."""
     _today_override.set(iso_date)
 
 
 @contextmanager
 def override_today(iso_date: str) -> Iterator[None]:
-    """Temporarily override `today_iso()` inside a `with` block."""
+    """Temporarily freeze today_iso() inside a `with` block for tests."""
     token = _today_override.set(iso_date)
     try:
         yield

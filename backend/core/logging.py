@@ -1,10 +1,6 @@
-"""Structured JSON logging with automatic secret redaction.
-
-Every service (API, MCP servers) emits single-line JSON logs so Docker and
-cloud log collectors can filter by level, logger, or extra fields cleanly.
-Before anything hits stdout/stderr, common API key and credential patterns
-are scrubbed out so secrets never leak into logs.
-"""
+# Single-line JSON logging setup with built-in secret scrubbing.
+# Emitting JSON makes logs easy to search in Docker, and redacting keys/tokens
+# upfront guarantees we never accidentally print a Gemini or Langfuse key.
 
 from __future__ import annotations
 
@@ -14,15 +10,16 @@ import re
 from datetime import UTC, datetime
 from typing import Any
 
+# Catch common key/password shapes before they reach stdout/stderr
 _SECRET_PATTERNS = [
     re.compile(r"(api[_-]?key|secret|token|password)\s*[=:]\s*\S+", re.IGNORECASE),
-    re.compile(r"AIza[0-9A-Za-z\-_]{20,}"),  # Google / Gemini API keys
-    re.compile(r"sk-[A-Za-z0-9\-_]{16,}"),  # Generic secret keys (e.g. Langfuse)
+    re.compile(r"AIza[0-9A-Za-z\-_]{20,}"),  # Google / Gemini keys
+    re.compile(r"sk-[A-Za-z0-9\-_]{16,}"),  # Secret keys like Langfuse
 ]
 
 
 def redact_secrets(text: str) -> str:
-    """Replace recognized key/password patterns in a string with `[REDACTED]`."""
+    """Mask any recognized API keys or credentials in a log string."""
     result = text
     for pattern in _SECRET_PATTERNS:
         result = pattern.sub("[REDACTED]", result)
@@ -30,9 +27,9 @@ def redact_secrets(text: str) -> str:
 
 
 class JsonFormatter(logging.Formatter):
-    """Formats standard Python LogRecords as single-line JSON objects."""
+    """Format log records as single-line JSON."""
 
-    # Standard LogRecord attributes we don't want duplicated as custom fields.
+    # Skip built-in LogRecord internals when copying caller `extra={...}` fields
     _RESERVED_ATTRS = frozenset(
         {
             "args",
@@ -62,14 +59,14 @@ class JsonFormatter(logging.Formatter):
     )
 
     def format(self, record: logging.LogRecord) -> str:
-        """Serialize a LogRecord into a JSON line with redacted messages and extras."""
+        """Convert a LogRecord into a redacted JSON line."""
         payload: dict[str, Any] = {
             "ts": datetime.fromtimestamp(record.created, tz=UTC).isoformat(),
             "level": record.levelname,
             "logger": record.name,
             "message": redact_secrets(record.getMessage()),
         }
-        # Include any `extra={...}` fields passed by the caller.
+        # Attach any extra context fields passed via `logger.info(..., extra={...})`
         for key, value in record.__dict__.items():
             if key not in self._RESERVED_ATTRS and not key.startswith("_"):
                 payload[key] = redact_secrets(value) if isinstance(value, str) else value
@@ -80,7 +77,7 @@ class JsonFormatter(logging.Formatter):
 
 
 def setup_logging(level: str = "INFO") -> None:
-    """Replace root log handlers with our single-line JSON formatter."""
+    """Configure root logging to emit structured JSON lines."""
     root = logging.getLogger()
     root.setLevel(getattr(logging, level.upper(), logging.INFO))
     handler = logging.StreamHandler()
@@ -90,5 +87,5 @@ def setup_logging(level: str = "INFO") -> None:
 
 
 def get_logger(name: str) -> logging.Logger:
-    """Return a named logger using the configured root setup."""
+    """Return a named logger."""
     return logging.getLogger(name)

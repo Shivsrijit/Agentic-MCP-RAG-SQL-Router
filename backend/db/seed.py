@@ -1,10 +1,7 @@
-"""Deterministic, idempotent database seed script for E-Commerce Operations.
-
-Generates ~40 customers, 25 products, ~150 orders, ~40 refunds, and ~30 tickets
-relative to the date the script runs. Data generation (`generate_seed_data`) is
-kept pure and separate from Postgres I/O (`seed_database`) so unit tests can
-verify all dataset guarantees completely offline.
-"""
+# Deterministic, idempotent seed script for the E-Commerce Operations demo DB.
+# Generates ~40 customers, 25 products, ~150 orders, ~40 refunds, and ~30 tickets.
+# Data generation is kept pure in `generate_seed_data()` so tests can check all
+# business rules offline without needing a running Postgres instance.
 
 from __future__ import annotations
 
