@@ -23,6 +23,11 @@ This document records deviations from `AGENT_BUILD_SPEC.md`, API adaptations for
 - **Qdrant collection schema**: Uses named vectors `dense` (`VectorParams`, cosine, size `EMBED_DIM`) and `sparse` (`SparseVectorParams(modifier=Modifier.IDF)`), queried with two `Prefetch` branches merged via `FusionQuery(fusion=Fusion.RRF)`.
 - **In-memory Qdrant testing**: `qdrant-client` 1.20 supports `AsyncQdrantClient(":memory:")` with full sparse IDF + RRF support, allowing deterministic unit and Streamable HTTP smoke tests without a Docker Qdrant container.
 
+## Phase 6: Agent Fast Paths & MCP Client
+- **MCP client implementation**: `langchain-mcp-adapters==0.3.1` fails on import with `mcp==2.3.0` (`ImportError: cannot import name 'RequestContext' from 'mcp.shared.context'`). Per Section 2 of the spec, `backend/agent/mcp_client.py` uses `fastmcp.Client` (backed by the official `mcp` Streamable HTTP client) directly behind an `MCPClientProtocol` so unit tests can inject a stub cleanly.
+- **Token streaming in LangGraph**: `synthesizer_node` streams tokens from `LLMClient.stream_text()` and dispatches `synthesizer_token` custom events via `langchain_core.callbacks.adispatch_custom_event`, which LangGraph `astream_events(..., version="v2")` emits live with `metadata.langgraph_node == "synthesizer_node"`.
+
+
 
 
 
